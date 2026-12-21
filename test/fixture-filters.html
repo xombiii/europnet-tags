@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Fixture — liste « Chatteurs » avec couples, trans et âges</title>
+  <style>
+    body { margin: 0; display: flex; height: 100vh; font: 13px system-ui, sans-serif; }
+    .kiwi-statebrowser { width: 200px; background: #0f2c52; color: #dbeafe; padding: 12px; }
+    .kiwi-statebrowser-channel { display: flex; gap: 6px; padding: 3px 0; }
+    .stage { flex: 1; padding: 12px; }
+    .side { width: 360px; display: flex; flex-direction: column; background: #eef2f7; }
+    .native-filters { padding: 8px 10px; border-bottom: 1px solid #cbd5e1; }
+    .scroller { flex: 1; overflow: auto; padding: 4px 10px; }
+    .thead, .row { display: flex; gap: 10px; padding: 2px 0; }
+    .thead { font-weight: 700; border-bottom: 1px solid #cbd5e1; }
+    .cell-username { width: 150px; font-weight: 600; color: #db2777; }
+    .cell { width: 40px; }
+    .cell-loc { flex: 1; }
+  </style>
+</head>
+<body>
+  <nav class="kiwi-statebrowser">
+    <h3>Messages</h3>
+    <div class="kiwi-statebrowser-channel"><span class="kiwi-statebrowser-channel-name">Ecrit_CPL</span></div>
+    <div class="kiwi-statebrowser-channel"><span class="kiwi-statebrowser-channel-name">Anais_24</span></div>
+  </nav>
+  <main class="stage">chat…</main>
+  <aside class="side">
+    <div class="native-filters">
+      <label><input type="checkbox"> Male</label> <label><input type="checkbox" checked> Female</label>
+      <input type="text" placeholder="Nick" id="native-search">
+    </div>
+    <div class="scroller" id="chatters">
+      <div class="thead"><span class="cell-username">Nick</span><span class="cell">Age</span><span class="cell-loc">Location</span></div>
+      <div class="row"><span class="cell-username">Anais_24</span><span class="cell">24</span><span class="cell-loc">Paris</span></div>
+      <div class="row"><span class="cell-username">CPL_Paris</span><span class="cell">29</span><span class="cell-loc">Paris</span></div>
+      <div class="row"><span class="cell-username">Sophie_75</span><span class="cell">22</span><span class="cell-loc">couple libertin</span></div>
+      <div class="row"><span class="cell-username">CoupleSansCollier11</span><span class="cell">31</span><span class="cell-loc">Lyon</span></div>
+      <div class="row"><span class="cell-username">Complexeee</span><span class="cell">20</span><span class="cell-loc">Nice</span></div>
+      <div class="row"><span class="cell-username">Marc_Plage</span><span class="cell">27</span><span class="cell-loc">Marc plage</span></div>
+      <div class="row"><span class="cell-username">TravSoum_75-44</span><span class="cell">33</span><span class="cell-loc">Lille</span></div>
+      <div class="row"><span class="cell-username">Transgirl</span><span class="cell">25</span><span class="cell-loc">Rennes</span></div>
+      <div class="row"><span class="cell-username">Travelgirl</span><span class="cell">28</span><span class="cell-loc">Brest</span></div>
+      <div class="row"><span class="cell-username">Vieille_Dame</span><span class="cell">52</span><span class="cell-loc">Tours</span></div>
+      <div class="row"><span class="cell-username">Quadra40</span><span class="cell">40</span><span class="cell-loc">Nantes</span></div>
+      <div class="row"><span class="cell-username">Quadra41</span><span class="cell">41</span><span class="cell-loc">Nantes</span></div>
+      <div class="row"><span class="cell-username">Ado18</span><span class="cell">18</span><span class="cell-loc">Metz</span></div>
+      <div class="row"><span class="cell-username">FiableCouple_cpl</span><span class="cell">35</span><span class="cell-loc">Dijon</span></div>
+      <div class="row"><span class="cell-username">Ecrit_CPL</span><span class="cell">30</span><span class="cell-loc">Caen</span></div>
+    </div>
+  </aside>
+</body>
+</html>

@@ -26,7 +26,7 @@
       await api.scripting.registerContentScripts([{
         id: SCRIPT_ID,
         matches,
-        js: ['src/common/store.js', 'src/content/content.js'],
+        js: ['src/common/store.js', 'src/common/alias.js', 'src/common/filters.js', 'src/content/content.js'],
         css: ['src/content/content.css'],
         runAt: 'document_idle',
         allFrames: true,
@@ -45,6 +45,9 @@
   api.runtime.onMessage.addListener((message) => {
     if (message && message.type === 'entag:sync-hosts') {
       return syncContentScripts().then(() => ({ ok: true }));
+    }
+    if (message && message.type === 'entag:open-options') {
+      return api.runtime.openOptionsPage().then(() => ({ ok: true }), () => ({ ok: false }));
     }
     return undefined;
   });

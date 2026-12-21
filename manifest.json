@@ -35,6 +35,7 @@
       "js": [
         "src/common/store.js",
         "src/common/alias.js",
+        "src/common/filters.js",
         "src/content/content.js"
       ],
       "css": [

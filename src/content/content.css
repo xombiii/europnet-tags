@@ -94,6 +94,69 @@
   box-shadow: 0 0 0 1px rgba(96, 165, 250, .85), 0 0 12px 3px rgba(59, 130, 246, .6);
 }
 
+/* Bouton « Filtres » + panneau de réglages (couples, trans, mots, âges). */
+.entag-filters-chip {
+  position: fixed !important;
+  z-index: 2147482000 !important;
+  margin: 0 !important;
+  padding: 4px 10px !important;
+  border: 1px solid rgba(255, 255, 255, .55) !important;
+  border-radius: 999px !important;
+  background: #475569 !important;
+  color: #ffffff !important;
+  font: 600 11px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important;
+  white-space: nowrap;
+  cursor: pointer !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, .4) !important;
+}
+
+.entag-filters-chip.is-active { background: #7c3aed !important; }
+.entag-filters-chip:hover { filter: brightness(1.12); }
+.entag-filters-chip[hidden] { display: none !important; }
+
+.entag-filters-panel {
+  position: fixed !important;
+  z-index: 2147482700 !important;
+  box-sizing: border-box !important;
+  width: 292px;
+  margin: 0 !important;
+  padding: 10px !important;
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 10px !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, .3) !important;
+  font: 12px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important;
+}
+
+.entag-filters-panel[hidden] { display: none !important; }
+.entag-filters-panel__title { margin-bottom: 6px; font-weight: 700; }
+.entag-frow { display: flex; align-items: center; gap: 6px; padding: 3px 0; cursor: pointer; }
+.entag-frow[hidden] { display: none !important; }
+.entag-frow > span { flex: 1; }
+.entag-frow b { min-width: 28px; text-align: right; color: #6d28d9; font-variant-numeric: tabular-nums; }
+.entag-frow label { display: flex; align-items: center; gap: 6px; }
+.entag-frow--age { flex-wrap: nowrap; }
+.entag-fage { display: inline-flex; align-items: center; gap: 4px; }
+.entag-fage input { width: 40px; padding: 2px 4px; border: 1px solid #cbd5e1; border-radius: 5px; font: inherit; }
+.entag-filters-panel input[type="checkbox"] { margin: 0; }
+
+.entag-filters-panel__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #e2e8f0;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.entag-filters-panel__foot span { flex: 1; }
+.entag-filters-panel__foot button {
+  padding: 2px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc; color: #0f172a; font: inherit; cursor: pointer;
+}
+
 /* Panneau « Non lus » épinglé en haut de la barre de gauche (clic = ouvre la conversation). */
 .entag-unread-panel {
   position: fixed !important;

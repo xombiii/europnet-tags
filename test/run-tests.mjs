@@ -112,6 +112,48 @@ const cands = EA.findCandidates({ nick: 'anais-24', age: 24, city: 'paris' }, {
 check('alias : recherche dans l\'historique triée, sans le pseudo lui-même ni les écartés',
   cands.length === 1 && cands[0].nick === 'anais_24', cands.map((c) => c.nick));
 
+/* 0b. Filtres de profils (module pur) ----------------------------------------- */
+const filterCtx = {};
+filterCtx.globalThis = filterCtx;
+vm.createContext(filterCtx);
+vm.runInContext(read('src/common/filters.js'), filterCtx);
+const EF = filterCtx.ENFilter;
+const defaults = { blockCouples: true, blockTrans: true, blockCustom: true, blockInLocation: true, ageFilter: true,
+  ageMin: null, ageMax: 40, customWords: [],
+  coupleWords: ['couple', 'cpl', 'lui et elle'],
+  transWords: ['^trans', 'travesti', '=trav', '=travs', 'tgirl', 't girl', 'shemale', 'ladyboy'] };
+const why = (nick, profile, over) => EF.blockedBy(EF.compile(Object.assign({}, defaults, over || {})), nick, profile || null);
+
+check('filtres : « CPL_Paris », « Cpl69soumis », « AnaisCpl » sont des couples',
+  ['CPL_Paris', 'Cpl69soumis', 'AnaisCpl'].every((n) => why(n) === 'couple'));
+check('filtres : « CoupleSansCollier11 », « Lui_et_Elle », « LuiEtElle » sont des couples',
+  ['CoupleSansCollier11', 'Lui_et_Elle', 'LuiEtElle'].every((n) => why(n) === 'couple'));
+check('filtres : « Complexeee », « Marc_Plage », « Maitresse » ne sont PAS des couples',
+  ['Complexeee', 'Marc_Plage', 'Maitresse', 'Sophie_75'].every((n) => why(n) === null));
+check('filtres : « TravSoum_75-44 », « Camille-Travestie », « Transgirl », « T-Girl_69 » sont des trans',
+  ['TravSoum_75-44', 'Camille-Travestie', 'Transgirl', 'T-Girl_69'].every((n) => why(n) === 'trans'));
+check('filtres : « Travelgirl », « Travailleuse » ne sont PAS des trans',
+  ['Travelgirl', 'Travailleuse'].every((n) => why(n) === null));
+check('filtres : le mot est aussi cherché dans la localisation (« couple libertin »), pas « Marc plage »',
+  why('Sophie_75', { age: 22, city: 'couple libertin' }) === 'couple' && why('Sophie_75', { age: 22, city: 'Marc plage' }) === null);
+check('filtres : localisation ignorée si le réglage est coupé',
+  why('Sophie_75', { age: 22, city: 'couple libertin' }, { blockInLocation: false }) === null);
+check('filtres : âge maximum 40 inclus (40 affiché, 41 masqué)',
+  why('Quadra', { age: 40 }) === null && why('Quadra', { age: 41 }) === 'age');
+check('filtres : âge minimum', why('Ado', { age: 18 }, { ageMin: 20, ageMax: null }) === 'age' && why('Ado', { age: 20 }, { ageMin: 20, ageMax: null }) === null);
+check('filtres : sans âge lu, le filtre d\'âge ne masque pas', why('Inconnu', { age: null, city: 'x' }) === null);
+check('filtres : mots personnalisés et groupes désactivables',
+  why('Marc_Plage', null, { customWords: ['marc'] }) === 'custom' &&
+  why('CPL_Paris', null, { blockCouples: false }) === null && why('Transgirl', null, { blockTrans: false }) === null);
+check('filtres : filtre d\'âge coupé = âges ignorés', why('Vieille', { age: 60 }, { ageFilter: false }) === null);
+
+/* Les filtres de profils (couples, trans, âges) sont actifs par défaut : les anciens tests,
+   qui ne les concernent pas, les coupent avant de charger le content script. */
+let withFilters = false;
+const NO_FILTERS = 'Object.assign(globalThis.ENTag.DEFAULT_SETTINGS, ' +
+  '{ blockCouples: false, blockTrans: false, blockCustom: false, ageFilter: false });';
+const noFilters = () => (withFilters ? Promise.resolve() : page.addScriptTag({ content: NO_FILTERS }));
+
 const browser = await chromium.launch();
 const page = await browser.newPage();
 await page.addInitScript(MOCK_API);
@@ -119,6 +161,8 @@ await page.goto(pathToFileURL(join(here, 'fixture.html')).href);
 await page.addStyleTag({ content: read('src/content/content.css') });
 await page.addScriptTag({ content: read('src/common/store.js') });
 await page.addScriptTag({ content: read('src/common/alias.js') });
+await page.addScriptTag({ content: read('src/common/filters.js') });
+await noFilters();
 await page.addScriptTag({ content: read('src/content/content.js') });
 await page.waitForTimeout(150);
 
@@ -345,6 +389,8 @@ await page.goto(pathToFileURL(join(here, 'fixture-chatteurs.html')).href);
 await page.addStyleTag({ content: read('src/content/content.css') });
 await page.addScriptTag({ content: read('src/common/store.js') });
 await page.addScriptTag({ content: read('src/common/alias.js') });
+await page.addScriptTag({ content: read('src/common/filters.js') });
+await noFilters();
 await page.addScriptTag({ content: read('src/content/content.js') });
 await page.waitForTimeout(400);
 
@@ -507,6 +553,8 @@ await page.evaluate(() => {
 await page.addStyleTag({ content: read('src/content/content.css') });
 await page.addScriptTag({ content: read('src/common/store.js') });
 await page.addScriptTag({ content: read('src/common/alias.js') });
+await page.addScriptTag({ content: read('src/common/filters.js') });
+await noFilters();
 await page.addScriptTag({ content: read('src/content/content.js') });
 await page.waitForTimeout(900);
 const early = await aliasMarkers();
@@ -520,6 +568,8 @@ const inject = async () => {
   await page.addStyleTag({ content: read('src/content/content.css') });
   await page.addScriptTag({ content: read('src/common/store.js') });
   await page.addScriptTag({ content: read('src/common/alias.js') });
+  await page.addScriptTag({ content: read('src/common/filters.js') });
+await noFilters();
   await page.addScriptTag({ content: read('src/content/content.js') });
 };
 await page.goto(pathToFileURL(join(here, 'fixture-chatteurs.html')).href);
@@ -756,6 +806,146 @@ for (const query of ['', '?nick=MagicWand']) {
   check('filtre actif (' + label + ') : on peut toujours écrire un message',
     (await page.evaluate(() => document.getElementById('editor').textContent)).includes('coucou'));
 }
+
+/* 16. Filtres dans la liste et la recherche (couples, trans, âges) -------------- */
+withFilters = true;
+await page.goto(pathToFileURL(join(here, 'fixture-filters.html')).href);
+await page.evaluate(() => {
+  globalThis.__entagStore.tags = { fiablecouple_cpl: { nick: 'FiableCouple_cpl', tag: 'green', note: '', updatedAt: 1 } };
+  /* Ecrit_CPL a une conversation non lue (compteur dans la barre de gauche) */
+  const names = Array.from(document.querySelectorAll('.kiwi-statebrowser-channel-name'));
+  const box = names.find((e) => e.textContent.trim() === 'Ecrit_CPL').closest('.kiwi-statebrowser-channel');
+  const c = document.createElement('span'); c.className = 'kiwi-statebrowser-channel-label'; c.textContent = '2'; box.appendChild(c);
+});
+await inject();
+await page.waitForTimeout(800);
+
+const listState = () => page.evaluate(() => {
+  const rows = Array.from(document.querySelectorAll('#chatters .row')).map((r) => {
+    const hiddenEl = r.hasAttribute('data-entag-hidden') ? r : null;
+    return { nick: r.querySelector('.cell-username').textContent, hidden: getComputedStyle(r).display === 'none',
+      reason: hiddenEl ? hiddenEl.getAttribute('data-entag-hidden') : null };
+  });
+  return {
+    hidden: rows.filter((r) => r.hidden).map((r) => r.nick),
+    reasons: rows.reduce((acc, r) => { if (r.reason) acc[r.reason] = (acc[r.reason] || 0) + 1; return acc; }, {}),
+    header: getComputedStyle(document.querySelector('#chatters .thead')).display !== 'none',
+    nativeSearch: getComputedStyle(document.getElementById('native-search')).display !== 'none'
+  };
+});
+let ls = await listState();
+check('défauts : les filtres couples, trans et âge (max 40) sont actifs',
+  await page.evaluate(() => ENTag.DEFAULT_SETTINGS.blockCouples === true && ENTag.DEFAULT_SETTINGS.blockTrans === true &&
+    ENTag.DEFAULT_SETTINGS.ageFilter === true && ENTag.DEFAULT_SETTINGS.ageMax === 40));
+check('filtres : couples, trans et plus de 40 ans sont masqués dans la liste',
+  JSON.stringify(ls.hidden) === JSON.stringify(['CPL_Paris', 'Sophie_75', 'CoupleSansCollier11', 'TravSoum_75-44', 'Transgirl', 'Vieille_Dame', 'Quadra41']), ls);
+check('filtres : les faux amis restent visibles (Complexeee, Marc_Plage, Travelgirl, 40 ans, 18 ans)',
+  !ls.hidden.some((n) => ['Complexeee', 'Marc_Plage', 'Travelgirl', 'Quadra40', 'Ado18', 'Anais_24'].includes(n)), ls);
+check('filtres : un pseudo tagué « Fiable » et quelqu\'un qui vient d\'écrire ne sont jamais masqués',
+  !ls.hidden.includes('FiableCouple_cpl') && !ls.hidden.includes('Ecrit_CPL'), ls);
+check('filtres : l\'en-tête « Nick / Age / Location » et la recherche native restent affichés', ls.header && ls.nativeSearch, ls);
+check('filtres : raisons enregistrées par type (3 couples, 2 trans, 2 âges)',
+  ls.reasons.couple === 3 && ls.reasons.trans === 2 && ls.reasons.age === 2, ls.reasons);
+
+/* Bouton « Filtres » et panneau de réglages. */
+const fchip = page.locator('.entag-filters-chip');
+check('bouton « Filtres » affiché avec le total (7 masqués)',
+  (await fchip.isVisible()) && /7 masqués/.test(await fchip.textContent()), await fchip.textContent());
+await fchip.click();
+await page.waitForTimeout(200);
+const panel = page.locator('.entag-filters-panel');
+check('panneau : ouvert, avec les compteurs couples (3), trans (2), âge (2)',
+  (await panel.isVisible()) && /\(3\)/.test(await panel.locator('[data-count="couple"]').textContent()) &&
+  /\(2\)/.test(await panel.locator('[data-count="trans"]').textContent()) &&
+  /\(2\)/.test(await panel.locator('[data-count="age"]').textContent()));
+check('panneau : dans la fenêtre et sans masquer le bouton',
+  await page.evaluate(() => {
+    const r = document.querySelector('.entag-filters-panel').getBoundingClientRect();
+    const c = document.querySelector('.entag-filters-chip').getBoundingClientRect();
+    return r.top >= 0 && r.bottom <= c.top + 1 && r.right <= window.innerWidth;
+  }));
+
+await panel.locator('[data-setting="blockCouples"]').uncheck();
+await page.waitForTimeout(500);
+ls = await listState();
+check('panneau : décocher « Couples » réaffiche les couples, pas les trans ni les âges',
+  !ls.hidden.includes('CPL_Paris') && !ls.hidden.includes('Sophie_75') && ls.hidden.includes('Transgirl') && ls.hidden.includes('Quadra41'), ls);
+check('panneau : le réglage est enregistré', await page.evaluate(() => globalThis.__entagStore.settings.blockCouples === false));
+await panel.locator('[data-setting="blockCouples"]').check();
+await page.waitForTimeout(400);
+
+await panel.locator('[data-age="ageMax"]').fill('45');
+await panel.locator('[data-age="ageMax"]').press('Tab');
+await page.waitForTimeout(500);
+ls = await listState();
+check('panneau : âge max 45 → 41 ans visible, 52 ans toujours masqué',
+  !ls.hidden.includes('Quadra41') && ls.hidden.includes('Vieille_Dame'), ls);
+await panel.locator('[data-age="ageMax"]').fill('');
+await panel.locator('[data-age="ageMin"]').fill('20');
+await panel.locator('[data-age="ageMin"]').press('Tab');
+await page.waitForTimeout(500);
+ls = await listState();
+check('panneau : âge min 20, sans max → 18 ans masqué, 52 ans visible',
+  ls.hidden.includes('Ado18') && !ls.hidden.includes('Vieille_Dame'), ls);
+await panel.locator('[data-age="ageMin"]').fill('');
+await panel.locator('[data-age="ageMax"]').fill('40');
+await panel.locator('[data-age="ageMax"]').press('Tab');
+await page.waitForTimeout(400);
+await panel.locator('[data-setting="ageFilter"]').uncheck();
+await page.waitForTimeout(500);
+ls = await listState();
+check('panneau : « Âge » décoché → plus aucun âge filtré', !ls.hidden.includes('Vieille_Dame') && !ls.hidden.includes('Quadra41'), ls);
+await panel.locator('[data-setting="ageFilter"]').check();
+await page.waitForTimeout(400);
+
+/* Fermeture du panneau (clic ailleurs). */
+await page.mouse.click(300, 300);
+await page.waitForTimeout(200);
+check('panneau : se ferme au clic ailleurs', !(await panel.isVisible()));
+
+/* Mots personnalisés et localisation (réglages de la page d'options). */
+await page.evaluate(() => browser.storage.local.set({ settings: Object.assign({}, ENTag.DEFAULT_SETTINGS, { customWords: ['marc'] }) }));
+await page.waitForTimeout(500);
+ls = await listState();
+check('mots personnalisés : « marc » masque Marc_Plage (raison « custom »)',
+  ls.hidden.includes('Marc_Plage') && ls.reasons.custom === 1, ls);
+await page.evaluate(() => browser.storage.local.set({ settings: Object.assign({}, ENTag.DEFAULT_SETTINGS, { blockInLocation: false }) }));
+await page.waitForTimeout(500);
+ls = await listState();
+check('localisation coupée : « couple libertin » ne masque plus Sophie_75, le pseudo CPL_Paris reste masqué',
+  !ls.hidden.includes('Sophie_75') && ls.hidden.includes('CPL_Paris'), ls);
+await page.evaluate(() => browser.storage.local.set({ settings: Object.assign({}, ENTag.DEFAULT_SETTINGS) }));
+await page.waitForTimeout(500);
+
+/* Nouvelle ligne qui arrive (recherche, nouvel arrivant). */
+await page.evaluate(() => {
+  const add = (n, a, l) => {
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = '<span class="cell-username"></span><span class="cell"></span><span class="cell-loc"></span>';
+    row.children[0].textContent = n; row.children[1].textContent = a; row.children[2].textContent = l;
+    document.getElementById('chatters').appendChild(row);
+  };
+  add('Cpl_Nouveau', 23, 'Paris'); add('Normale_Nouvelle', 23, 'Paris');
+});
+await page.waitForTimeout(600);
+ls = await listState();
+check('nouvelle ligne : le couple qui arrive est masqué, la personne normale est affichée',
+  ls.hidden.includes('Cpl_Nouveau') && !ls.hidden.includes('Normale_Nouvelle'), ls);
+
+/* Ne touche ni aux messages du salon ni à la barre de gauche. */
+check('barre de gauche : les conversations (dont Ecrit_CPL) ne sont jamais masquées',
+  await page.evaluate(() => Array.from(document.querySelectorAll('.kiwi-statebrowser-channel'))
+    .every((e) => getComputedStyle(e).display !== 'none')));
+
+/* Tout couper : plus rien de masqué. */
+await page.evaluate(() => browser.storage.local.set({ settings: Object.assign({}, ENTag.DEFAULT_SETTINGS,
+  { blockCouples: false, blockTrans: false, blockCustom: false, ageFilter: false }) }));
+await page.waitForTimeout(600);
+ls = await listState();
+check('tous les filtres coupés : plus aucune ligne masquée', ls.hidden.length === 0, ls);
+check('tous les filtres coupés : le bouton indique « aucun actif »',
+  /aucun actif/.test(await page.locator('.entag-filters-chip').textContent()));
+withFilters = false;
 
 await browser.close();
 

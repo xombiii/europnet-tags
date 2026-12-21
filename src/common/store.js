@@ -46,6 +46,10 @@
     '[class*="member-name" i]'
   ];
 
+  /* Mots par défaut des filtres de profils (voir filters.js pour la syntaxe). */
+  const DEFAULT_COUPLE_WORDS = ['couple', 'cpl', 'lui et elle'];
+  const DEFAULT_TRANS_WORDS = ['^trans', 'travesti', '=trav', '=travs', 'tgirl', 't girl', 'shemale', 'ladyboy'];
+
   const DEFAULT_SETTINGS = {
     showInMessages: true,
     showInNicklist: true,
@@ -56,6 +60,16 @@
     highlightUnread: true,
     unreadToTop: true,
     unreadSelectors: [],
+    blockCouples: true,
+    blockTrans: true,
+    blockCustom: true,
+    coupleWords: DEFAULT_COUPLE_WORDS.slice(),
+    transWords: DEFAULT_TRANS_WORDS.slice(),
+    customWords: [],
+    blockInLocation: true,
+    ageFilter: true,
+    ageMin: null,
+    ageMax: 40,
     badgeSize: 10,
     showNoteTooltip: true,
     contextMenuEnabled: true,
@@ -241,6 +255,8 @@
     TAG_ORDER,
     DEFAULT_SELECTORS,
     DEFAULT_SETTINGS,
+    DEFAULT_COUPLE_WORDS,
+    DEFAULT_TRANS_WORDS,
     normalize,
     loadAll,
     loadTags,

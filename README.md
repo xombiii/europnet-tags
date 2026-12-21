@@ -40,6 +40,18 @@ localement dans le navigateur.
   recharger l'onglet du tchat, Firefox laisse dans la page les éléments de l'ancienne version
   (boutons fantômes en bas à droite). La nouvelle version les efface au chargement et une seule
   copie du script reste active par page.
+- **Filtres de profils (liste des membres et recherche)** : le bouton **« Filtres · N masqués »**
+  (en bas de la liste, au-dessus du bouton whisp) ouvre un petit panneau pour masquer :
+  - les **couples** (pseudo ou localisation contenant « couple », « cpl », « lui et elle »…) ;
+  - les **trans** (« trans… », « travesti », « trav », « tgirl »…) ;
+  - **tes propres mots** (page d'options) ;
+  - les **âges hors d'une fourchette** (par défaut : plus de 40 ans masqués ; minimum et maximum
+    réglables). L'âge est lu dans la colonne « Age » de la liste.
+  Chaque filtre se coche / décoche avec son compteur ; les mots se modifient dans les options
+  (syntaxe : `couple` = contient, `=trav` = exactement, `^trans` = commence par, `lui et elle` =
+  suite de mots ; accents et majuscules ignorés). Un pseudo tagué « Fiable », ton propre pseudo et
+  quelqu'un qui vient de t'écrire ne sont jamais masqués ; ni la barre de gauche, ni les messages
+  du salon, ni l'en-tête de la liste (« Nick / Age / Location ») ne sont touchés.
 - **Détecteur d'alias** : quand un pseudo ressemble à l'un de tes pseudos tagués, un
   **anneau creux de la couleur de ce tag** apparaît à côté (infobulle : « Alias probable
   de X — 98 % », avec les raisons). Clic droit sur le pseudo → **Appliquer son tag** (le
@@ -134,6 +146,7 @@ manifest.json                  Manifest V3 (Firefox 115+)
 src/common/store.js            Stockage partagé (tags + réglages)
 src/content/content.js         Détection des pseudos, pastilles, menu, pipette, alias
 src/common/alias.js            Score d'alias (module pur, partagé content script / popup)
+src/common/filters.js          Filtres de profils : couples, trans, mots, âges (module pur)
 src/content/content.css        Styles injectés dans la page
 src/background/background.js   Enregistrement des domaines supplémentaires
 src/popup/                     Popup de gestion de la liste
@@ -157,5 +170,6 @@ les lignes de la liste (bouton, compteur, réglage des options ; barre de saisie
 (cas typiques, faux positifs évités, historique, panneau du popup, « Ce n'est pas lui »),
 les messages non lus dans la barre de gauche (compteur, classe, sélecteur personnalisé,
 conversation ouverte, glow, panneau « Non lus » épinglé même liste défilée, clic qui ouvre la
-conversation, réglages, conversation unique), l'instance unique et le nettoyage des restes
+conversation, réglages, conversation unique), l'instance unique et le nettoyage des restes, les filtres de profils (mots-clés, faux amis comme
+« Complexeee » ou « Travelgirl », âges min / max, localisation, exemptions, bouton et panneau)
 et le mode pipette.

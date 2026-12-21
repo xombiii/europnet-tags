@@ -28,6 +28,47 @@
   </section>
 
   <section>
+    <h2>Masquer des profils dans les listes</h2>
+    <p class="hint">
+      S'applique à la liste des membres et à la recherche (pas aux messages du salon ni à tes
+      conversations). Un pseudo tagué « Fiable », ton propre pseudo et quelqu'un qui vient de
+      t'écrire ne sont jamais masqués. Les réglages rapides sont aussi dans le bouton « Filtres »
+      en bas de la liste.
+    </p>
+    <label class="check"><input type="checkbox" id="blockCouples"> Masquer les couples</label>
+    <label class="field">
+      Mots « couple » (un par ligne)
+      <textarea id="coupleWords" rows="3" spellcheck="false"></textarea>
+    </label>
+    <label class="check"><input type="checkbox" id="blockTrans"> Masquer les trans</label>
+    <label class="field">
+      Mots « trans » (un par ligne)
+      <textarea id="transWords" rows="4" spellcheck="false"></textarea>
+    </label>
+    <label class="check"><input type="checkbox" id="blockCustom"> Masquer aussi mes propres mots</label>
+    <label class="field">
+      Mes mots (un par ligne)
+      <textarea id="customWords" rows="3" spellcheck="false" placeholder="ex. mot à éviter"></textarea>
+    </label>
+    <label class="check"><input type="checkbox" id="blockInLocation"> Chercher aussi ces mots dans la colonne localisation</label>
+    <p class="hint">
+      Syntaxe : <code>couple</code> = un morceau du pseudo contient « couple » (les morceaux sont séparés
+      par <code>_ - .</code>, les chiffres et les majuscules : « CoupleSansCollier11 » = couple · sans · collier) ;
+      <code>=trav</code> = un morceau est exactement « trav » ; <code>^trans</code> = un morceau commence par
+      « trans » ; <code>lui et elle</code> = suite de morceaux. Accents et majuscules ignorés.
+    </p>
+    <div class="inline">
+      <button type="button" id="reset-words">Rétablir les mots par défaut</button>
+    </div>
+    <label class="check"><input type="checkbox" id="ageFilter"> Filtrer par âge</label>
+    <div class="inline">
+      <label>Âge minimum <input type="number" id="ageMin" min="13" max="99" placeholder="aucun" style="width:70px"></label>
+      <label>Âge maximum <input type="number" id="ageMax" min="13" max="99" placeholder="aucun" style="width:70px"></label>
+    </div>
+    <p class="hint">Les profils dont l'âge est hors de cette fourchette sont masqués (l'âge est lu dans la colonne « Age » de la liste).</p>
+  </section>
+
+  <section>
     <h2>Détection des pseudos</h2>
     <p class="hint">
       L'extension reconnaît les pseudos grâce à des sélecteurs CSS. Si aucune pastille

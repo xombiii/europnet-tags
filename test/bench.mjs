@@ -59,7 +59,7 @@ await page.goto('http://bench.local/');
 const ok = await page.evaluate(() => typeof globalThis.browser !== 'undefined');
 if (!ok) throw new Error('mock browser absent');
 if (dir !== 'none') {
-  const files = ['src/content/content.css', 'src/common/store.js', 'src/common/alias.js', 'src/content/content.js'];
+  const files = ['src/content/content.css', 'src/common/store.js', 'src/common/alias.js', 'src/common/filters.js', 'src/content/content.js'];
   for (const f of files) {
     const p = join(dir, f);
     if (!existsSync(p)) continue;

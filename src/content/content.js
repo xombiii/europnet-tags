@@ -16,7 +16,10 @@
  *    conversations privées non lues et épingle en haut un panneau « Non lus »
  *    cliquable, même quand la liste est défilée ; dans la liste de droite, la
  *    bulle du pseudo passe en orange ;
- * 9. une seule instance active par page, et nettoyage des restes d'une version
+ * 9. masque dans les listes (liste des membres, recherche) les couples, les trans et
+ *    des mots personnalisés (pseudo ou colonne localisation), ainsi que les âges
+ *    hors d'une fourchette ; bouton « Filtres » avec compteurs ;
+ * 10. une seule instance active par page, et nettoyage des restes d'une version
  *    précédente (boutons fantômes) au chargement.
  */
 (function () {
@@ -32,7 +35,8 @@
   document.documentElement.setAttribute('data-entag-instance', instanceId);
   let shutDown = false;
 
-  const OWN_CLASSES = '.entag-badge, .entag-alias, .entag-whisper, .entag-filter, .entag-unread-panel, .entag-menu, .entag-toast';
+  const OWN_CLASSES = '.entag-badge, .entag-alias, .entag-whisper, .entag-filter, .entag-filters-chip, .entag-filters-panel, ' +
+    '.entag-unread-panel, .entag-menu, .entag-toast';
   /* Liste des membres (à droite). */
   const NICKLIST_SCOPE = '[class*="nicklist" i], [class*="memberlist" i], [class*="userlist" i], ' +
     '[class*="member-list" i], [class*="user-list" i]';
@@ -45,6 +49,7 @@
   const DECORATION_RE = /[\u2640\u2642\u26A5\u26A7\u200B-\u200D\uFE0E\uFE0F\u00A0]/g;
 
   const A = globalThis.ENAlias;
+  const F = globalThis.ENFilter;
   /* Ordre des repères collés à la fin d'un pseudo. */
   const OWN_ORDER = ['entag-badge', 'entag-alias', 'entag-whisper'];
   /* Zone de saisie : champ, zone modifiable, ou rôle « textbox ». */
@@ -65,6 +70,8 @@
   let scanScheduled = false;
   let pickMode = false;
   let whisperNicks = new Set();
+  /* Filtres de profils compilés à partir des réglages (couples, trans, mots, âges). */
+  let activeFilters = { any: false };
   /* Ton propre pseudo : jamais traité comme une conversation, jamais masqué. */
   const ownNicks = new Set();
   /* Messages privés non lus : pseudo en minuscules → nombre (>= 1). */
@@ -91,6 +98,10 @@
   /* ------------------------------------------------------------------ */
   /* Sélecteurs                                                          */
   /* ------------------------------------------------------------------ */
+
+  function buildFilters() {
+    activeFilters = F ? F.compile(state.settings) : { any: false };
+  }
 
   function buildSelector() {
     const disabled = new Set(state.settings.disabledSelectors || []);
@@ -343,7 +354,7 @@
     const unread = target ? (whisperUnread.get(nick.toLowerCase()) || 0) : 0;
     syncBadge(el, nick, zone, badge);
     syncWhisperFlag(el, nick, flag, target, unread);
-    syncWhisperRow(el, target, unread);
+    syncWhisperRow(el, nick, zone, target, unread);
 
     const inList = zone !== 'message' && !el.closest(STATE_SCOPE);
     noteSeen(nick, inList ? profileOf(el, nick) : null);
@@ -385,7 +396,14 @@
         profile = { age: Number(match[1]), city: city || null };
       }
     }
-    profileCache.set(el, { nick, profile });
+    if (row && row !== el) {
+      el.setAttribute('data-entag-list', '');
+      profileCache.set(el, { nick, profile });
+    } else {
+      /* Pas (encore) dans une ligne de liste : on ne mémorise pas, la liste peut
+         être en train de s'afficher ligne par ligne. */
+      el.removeAttribute('data-entag-list');
+    }
     return profile;
   }
 
@@ -480,6 +498,8 @@
   /* ------------------------------------------------------------------ */
 
   const FLAGGED = '.entag-nick[data-entag-whispered]';
+  /* Pseudos qui sont dans une vraie ligne de liste (liste des membres, recherche). */
+  const LISTED = '.entag-nick[data-entag-list]';
   /* Le bouton ne compte que ceux qu'il peut masquer (pas ceux qui ont écrit). */
   const FLAGGED_HIDEABLE = '.entag-nick[data-entag-whispered="1"]';
   const ROW_STOP_TAGS = /^(UL|OL|NAV|MAIN|ASIDE|TABLE|TBODY|THEAD|SECTION)$/;
@@ -524,19 +544,22 @@
      liste (fiche isolée, fenêtre de profil...) : on ne masque alors rien. */
   function rowOf(el, useGeometry) {
     const base = useGeometry === false ? { height: 0 } : el.getBoundingClientRect();
-    let row = el;
+    let node = el;
     for (let i = 0; i < 6; i += 1) {
-      const parent = row.parentElement;
-      if (!parent || parent === document.body || ROW_STOP_TAGS.test(parent.tagName)) break;
-      if (countNicks(parent, 2) > 1) break;
-      if (containsChannel(parent)) break;
-      if (parent.querySelector(EDITABLE + ', select')) break;
-      /* Une ligne reste de la hauteur d'un pseudo : au-delà, c'est un bloc. */
-      if (base.height > 0 && parent.getBoundingClientRect().height > Math.max(60, base.height * 4)) break;
-      row = parent;
+      const parent = node.parentElement;
+      if (!parent || parent === document.body) return null;
+      /* La ligne est le plus petit bloc qui a des « sœurs » du même type contenant
+         chacune un pseudo : aucune requête sur toute la liste, donc rapide même
+         avec des centaines de lignes. */
+      if (isListRow(node)) {
+        if (node.querySelector(EDITABLE + ', select')) return null;
+        /* Une ligne reste de la hauteur d'un pseudo : au-delà, c'est un bloc. */
+        if (base.height > 0 && node.getBoundingClientRect().height > Math.max(60, base.height * 4)) return null;
+        return node;
+      }
+      node = parent;
     }
-    const container = row.parentElement;
-    return container && countNicks(container, 2) > 1 && isListRow(row) ? row : null;
+    return null;
   }
 
   /* Une vraie ligne de liste a au moins une « sœur » du même type qui contient
@@ -700,28 +723,45 @@
     panel.style.width = width + 'px';
   }
 
-  function syncWhisperRow(el, target, unread) {
+  /* Pourquoi masquer cette ligne : 'whisp' (conversation ouverte, si le bouton est actif),
+     'couple' | 'trans' | 'custom' | 'age' (filtres de profils), ou null. Jamais pour toi,
+     pour quelqu'un qui vient d'écrire, ni pour un pseudo tagué « Fiable » (filtres). */
+  function hideReason(el, nick, zone, target, unread) {
+    const key = nick.toLowerCase();
+    if (unread || ownNicks.has(key) || zone === 'message' || el.closest(STATE_SCOPE)) return null;
+    if (target && state.settings.hideWhispered === true) return 'whisp';
+    if (!F || !activeFilters.any) return null;
+    const tagged = state.tags[key];
+    if (tagged && tagged.tag === 'green') return null;
+    return F.blockedBy(activeFilters, nick, profileOf(el, nick));
+  }
+
+  function syncWhisperRow(el, nick, zone, target, unread) {
     if (target) el.dataset.entagWhispered = unread ? 'unread' : '1';
     else delete el.dataset.entagWhispered;
 
-    /* Une personne qui vient d'écrire n'est jamais masquée par le filtre. */
-    if (target && !unread && state.settings.hideWhispered === true) {
-      if (!el.closest('[data-entag-hidden]')) {
-        const row = rowOf(el);
-        /* Dernier garde-fou : on ne masque jamais un bloc qui contient une zone de
-           saisie ou le champ actuellement actif. */
-        if (row && !row.querySelector(EDITABLE) && !row.contains(document.activeElement)) {
-          row.setAttribute('data-entag-hidden', '');
-        }
-      }
-    } else {
+    const reason = hideReason(el, nick, zone, target, unread);
+    if (!reason) {
       showRowOf(el);
+      return;
+    }
+    const hidden = el.closest('[data-entag-hidden]');
+    if (hidden) {
+      if (hidden.getAttribute('data-entag-hidden') !== reason) hidden.setAttribute('data-entag-hidden', reason);
+      return;
+    }
+    const row = rowOf(el);
+    /* Dernier garde-fou : on ne masque jamais un bloc qui contient une zone de
+       saisie ou le champ actuellement actif. */
+    if (row && !row.querySelector(EDITABLE) && !row.contains(document.activeElement)) {
+      row.setAttribute('data-entag-hidden', reason);
     }
   }
 
   let filterChip = null;
   let chipScheduled = false;
   let listAnchor = null;
+  const FILTER_REASONS = ['couple', 'trans', 'custom', 'age'];
 
   function scheduleChipUpdate() {
     if (chipScheduled) return;
@@ -732,13 +772,24 @@
   function updateOverlays() {
     chipScheduled = false;
     if (!alive()) return;
+    refreshListAnchor();
     updateUnreadPanel();
     updateFilterChip();
+    updateFiltersChip();
+  }
+
+  function refreshListAnchor() {
+    if (listAnchor && !listAnchor.isConnected) listAnchor = null;
+    if (!listAnchor || !listAnchor.querySelector(FLAGGED + ', ' + LISTED)) {
+      const found = findListAnchor();
+      if (found) listAnchor = found;
+    }
   }
 
   async function toggleHideWhispered() {
     const next = state.settings.hideWhispered !== true;
     state.settings = await S.saveSettings({ hideWhispered: next });
+    buildFilters();
     scan(document.body);
     toast(next ? 'Conversations privées masquées dans la liste' : 'Conversations privées de nouveau visibles');
   }
@@ -765,7 +816,8 @@
      pseudos (liste + filtres, sans le salon). Aucune classe CSS du site n'est
      supposée. */
   function findListAnchor() {
-    const flagged = document.querySelectorAll(FLAGGED);
+    let flagged = document.querySelectorAll(FLAGGED);
+    if (!flagged.length) flagged = document.querySelectorAll(LISTED);
     for (let i = 0; i < flagged.length && i < 5; i += 1) {
       let node = flagged[i].parentElement;
       for (let depth = 0; node && node !== document.body && depth < 12; depth += 1) {
@@ -788,14 +840,8 @@
   function updateFilterChip() {
     chipScheduled = false;
     if (!document.body) return;
-    /* Aucun pseudo concerné et pas de bouton à cacher : rien à mesurer. */
-    if (!filterChip && !document.querySelector(FLAGGED)) return;
-
-    if (!listAnchor || !listAnchor.isConnected || !listAnchor.querySelector(FLAGGED)) {
-      const found = findListAnchor();
-      if (found) listAnchor = found;
-      else if (listAnchor && !listAnchor.isConnected) listAnchor = null;
-    }
+    /* Aucune liste repérée et pas de bouton à cacher : rien à mesurer. */
+    if (!filterChip && !listAnchor) return;
 
     const active = state.settings.hideWhispered === true;
     const count = listAnchor ? listAnchor.querySelectorAll(FLAGGED_HIDEABLE).length : 0;
@@ -822,6 +868,147 @@
     const right = Math.min(rect.right, window.innerWidth);
     chip.style.left = Math.max(4, right - width - 8) + 'px';
     chip.style.top = Math.max(4, bottom - height - 8) + 'px';
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Bouton « Filtres » : couples, trans, mots personnalisés, âges         */
+  /* ------------------------------------------------------------------ */
+
+  let filtersChip = null;
+  let filtersPanel = null;
+  let filtersOpen = false;
+
+  function hiddenCount(reason) {
+    return listAnchor ? listAnchor.querySelectorAll('[data-entag-hidden="' + reason + '"]').length : 0;
+  }
+
+  async function saveFilterSetting(patch) {
+    state.settings = await S.saveSettings(patch);
+    buildFilters();
+    scan(document.body);
+    scheduleChipUpdate();
+  }
+
+  function buildFiltersPanel() {
+    const panel = document.createElement('div');
+    panel.className = 'entag-filters-panel';
+    panel.hidden = true;
+    panel.innerHTML =
+      '<div class="entag-filters-panel__title">Masquer dans la liste et la recherche</div>' +
+      '<label class="entag-frow"><input type="checkbox" data-setting="blockCouples"><span>Couples (CPL, couple…)</span><b data-count="couple"></b></label>' +
+      '<label class="entag-frow"><input type="checkbox" data-setting="blockTrans"><span>Trans</span><b data-count="trans"></b></label>' +
+      '<label class="entag-frow" data-row="custom"><input type="checkbox" data-setting="blockCustom"><span>Mes mots</span><b data-count="custom"></b></label>' +
+      '<div class="entag-frow entag-frow--age">' +
+        '<label><input type="checkbox" data-setting="ageFilter"><span>Âge</span></label>' +
+        '<span class="entag-fage">de <input type="number" min="13" max="99" placeholder="min" data-age="ageMin"> à ' +
+        '<input type="number" min="13" max="99" placeholder="max" data-age="ageMax"> ans</span>' +
+        '<b data-count="age"></b>' +
+      '</div>' +
+      '<div class="entag-filters-panel__foot">' +
+        '<span>Un pseudo tagué « Fiable » n\'est jamais masqué.</span>' +
+        '<button type="button" data-action="options">Mots-clés…</button>' +
+      '</div>';
+    panel.addEventListener('change', (event) => {
+      const input = event.target;
+      if (input.dataset.setting) {
+        void saveFilterSetting({ [input.dataset.setting]: input.checked });
+      } else if (input.dataset.age) {
+        const value = parseInt(input.value, 10);
+        void saveFilterSetting({ [input.dataset.age]: Number.isFinite(value) ? value : null });
+      }
+    });
+    /* Le site capte parfois le clavier : on garde nos frappes pour nos champs. */
+    ['keydown', 'keyup', 'keypress'].forEach((type) => {
+      panel.addEventListener(type, (event) => {
+        if (type === 'keydown' && event.key === 'Escape') return;
+        event.stopPropagation();
+      });
+    });
+    panel.addEventListener('click', (event) => {
+      if (event.target.closest('[data-action="options"]')) {
+        Promise.resolve(api.runtime.sendMessage({ type: 'entag:open-options' })).catch(() => {});
+      }
+    });
+    panel.addEventListener('contextmenu', (event) => event.stopPropagation());
+    document.body.appendChild(panel);
+    return panel;
+  }
+
+  function refreshFiltersPanel(panel) {
+    const settings = state.settings;
+    panel.querySelectorAll('[data-setting]').forEach((input) => {
+      input.checked = settings[input.dataset.setting] !== false;
+    });
+    panel.querySelectorAll('[data-age]').forEach((input) => {
+      if (document.activeElement === input) return;
+      const value = settings[input.dataset.age];
+      input.value = value === null || value === undefined ? '' : String(value);
+    });
+    panel.querySelectorAll('[data-count]').forEach((node) => {
+      node.textContent = '(' + hiddenCount(node.dataset.count) + ')';
+    });
+    panel.querySelector('[data-row="custom"]').hidden = !(settings.customWords && settings.customWords.length);
+  }
+
+  function ensureFiltersChip() {
+    if (filtersChip && filtersChip.isConnected) return filtersChip;
+    filtersChip = document.createElement('button');
+    filtersChip.type = 'button';
+    filtersChip.className = 'entag-filters-chip';
+    filtersChip.hidden = true;
+    filtersChip.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      filtersOpen = !filtersOpen;
+      scheduleChipUpdate();
+      updateFiltersChip();
+    });
+    filtersChip.addEventListener('contextmenu', (event) => event.stopPropagation());
+    document.body.appendChild(filtersChip);
+    return filtersChip;
+  }
+
+  /* Bouton « Filtres » accroché sous la liste (au-dessus du bouton whisp s'il est affiché),
+     avec son petit panneau de réglages. */
+  function updateFiltersChip() {
+    if (!F || !document.body) return;
+    const rect = listAnchor ? listAnchor.getBoundingClientRect() : null;
+    if (!rect || rect.width < 80 || rect.height < 40) {
+      if (filtersChip) filtersChip.hidden = true;
+      if (filtersPanel) filtersPanel.hidden = true;
+      return;
+    }
+
+    const chip = ensureFiltersChip();
+    const total = FILTER_REASONS.reduce((sum, reason) => sum + hiddenCount(reason), 0);
+    chip.textContent = activeFilters.any
+      ? 'Filtres · ' + total + ' masqué' + (total > 1 ? 's' : '')
+      : 'Filtres (aucun actif)';
+    chip.classList.toggle('is-active', activeFilters.any);
+    chip.setAttribute('aria-expanded', String(filtersOpen));
+    chip.title = 'Couples, trans, mots personnalisés, âge : masquer dans la liste et la recherche';
+    chip.hidden = false;
+
+    const width = chip.offsetWidth;
+    const height = chip.offsetHeight;
+    const bottom = Math.min(rect.bottom, window.innerHeight);
+    const right = Math.min(rect.right, window.innerWidth);
+    let top = bottom - height - 8;
+    if (filterChip && !filterChip.hidden) top = (parseFloat(filterChip.style.top) || top) - height - 6;
+    chip.style.left = Math.max(4, right - width - 8) + 'px';
+    chip.style.top = Math.max(4, top) + 'px';
+
+    if (!filtersOpen) {
+      if (filtersPanel) filtersPanel.hidden = true;
+      return;
+    }
+    if (!filtersPanel || !filtersPanel.isConnected) filtersPanel = buildFiltersPanel();
+    refreshFiltersPanel(filtersPanel);
+    filtersPanel.hidden = false;
+    const panelWidth = filtersPanel.offsetWidth;
+    const panelHeight = filtersPanel.offsetHeight;
+    filtersPanel.style.left = Math.max(4, Math.min(right - panelWidth - 8, window.innerWidth - panelWidth - 4)) + 'px';
+    filtersPanel.style.top = Math.max(4, parseFloat(chip.style.top) - panelHeight - 6) + 'px';
   }
 
   /* ------------------------------------------------------------------ */
@@ -1048,7 +1235,8 @@
     return node.nodeType === Node.ELEMENT_NODE &&
       (node.classList.contains('entag-badge') || node.classList.contains('entag-whisper') ||
        node.classList.contains('entag-alias') || node.classList.contains('entag-filter') ||
-       node.classList.contains('entag-unread-panel') || node.classList.contains('entag-menu') || node.classList.contains('entag-toast'));
+       node.classList.contains('entag-unread-panel') || node.classList.contains('entag-filters-chip') ||
+       node.classList.contains('entag-filters-panel') || node.classList.contains('entag-menu') || node.classList.contains('entag-toast'));
   }
 
   /* Mutation qui n'ajoute / retire que nos propres éléments : on l'ignore. */
@@ -1416,12 +1604,22 @@
 
   function onKeyDown(event) {
     if (!alive() || event.key !== 'Escape') return;
+    if (filtersOpen) {
+      filtersOpen = false;
+      if (filtersPanel) filtersPanel.hidden = true;
+      scheduleChipUpdate();
+    }
     if (pickMode) setPickMode(false);
     if (menu && !menu.hidden) closeMenu();
   }
 
   function onDocumentPointerDown(event) {
     if (!alive()) return;
+    if (filtersOpen && !event.target.closest('.entag-filters-panel, .entag-filters-chip')) {
+      filtersOpen = false;
+      if (filtersPanel) filtersPanel.hidden = true;
+      scheduleChipUpdate();
+    }
     if (menu && !menu.hidden && !event.target.closest('.entag-menu')) closeMenu();
   }
 
@@ -1438,6 +1636,7 @@
     if (changes.settings) {
       state.settings = Object.assign({}, S.DEFAULT_SETTINGS, changes.settings.newValue || {});
       buildSelector();
+      buildFilters();
       aliasCache.clear();
       rescan = true;
     }
@@ -1463,6 +1662,7 @@
     }
     if (message.type === 'entag:rescan') {
       buildSelector();
+      buildFilters();
       scan(document.body);
       return Promise.resolve({ ok: true });
     }
@@ -1522,7 +1722,7 @@
   function cleanupLeftovers() {
     document.querySelectorAll(OWN_CLASSES).forEach((node) => node.remove());
     ['data-entag-hidden', 'data-entag-unread', 'data-entag-top', 'data-entag-order', 'data-entag-sorted',
-      'data-entag-whispered', 'data-entag-nick'].forEach((name) => {
+      'data-entag-whispered', 'data-entag-nick', 'data-entag-list'].forEach((name) => {
       document.querySelectorAll('[' + name + ']').forEach((node) => node.removeAttribute(name));
     });
     document.querySelectorAll('.entag-nick').forEach((node) => node.classList.remove('entag-nick'));
@@ -1537,6 +1737,7 @@
       seenKnown.set(key, { nick: info.nick || key, age: info.age || null, city: info.city || null, sent: info.last || 0 });
     });
     buildSelector();
+    buildFilters();
     cleanupLeftovers();
     ready = true;
     document.addEventListener('contextmenu', onContextMenu, true);

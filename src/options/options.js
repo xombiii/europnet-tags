@@ -7,7 +7,11 @@
   const $ = (id) => document.getElementById(id);
 
   const BUILTIN_HOSTS = ['*://*.europnet.org/*', '*://europnet.org/*'];
-  const CHECKBOXES = ['showInMessages', 'showInNicklist', 'showInSidebar', 'showWhisperFlag', 'hideWhispered', 'detectAliases', 'highlightUnread', 'unreadToTop', 'showNoteTooltip', 'contextMenuEnabled'];
+  const CHECKBOXES = ['showInMessages', 'showInNicklist', 'showInSidebar', 'showWhisperFlag', 'hideWhispered', 'detectAliases', 'highlightUnread', 'unreadToTop', 'showNoteTooltip',
+    'blockCouples', 'blockTrans', 'blockCustom', 'blockInLocation', 'ageFilter', 'contextMenuEnabled'];
+
+  const WORD_LISTS = ['coupleWords', 'transWords', 'customWords'];
+  const AGE_FIELDS = ['ageMin', 'ageMax'];
 
   let settings = Object.assign({}, S.DEFAULT_SETTINGS);
   let statusTimer = 0;
@@ -105,6 +109,8 @@
     $('badgeSizeValue').textContent = settings.badgeSize || 10;
     $('customSelectors').value = (settings.customSelectors || []).join('\n');
     $('unreadSelectors').value = (settings.unreadSelectors || []).join('\n');
+    WORD_LISTS.forEach((key) => { $(key).value = (settings[key] || []).join('\n'); });
+    AGE_FIELDS.forEach((key) => { $(key).value = settings[key] === null || settings[key] === undefined ? '' : settings[key]; });
     renderDefaults();
   }
 
@@ -128,6 +134,28 @@
     error.hidden = invalid.length === 0;
     error.textContent = invalid.length ? 'Sélecteur(s) invalide(s), ignoré(s) : ' + invalid.join(' | ') : '';
     await persist({ customSelectors: lines.filter(validSelector) });
+  });
+
+  WORD_LISTS.forEach((key) => {
+    $(key).addEventListener('change', (event) => {
+      const lines = event.target.value.split('\n').map((l) => l.trim()).filter(Boolean);
+      return persist({ [key]: lines });
+    });
+  });
+
+  AGE_FIELDS.forEach((key) => {
+    $(key).addEventListener('change', (event) => {
+      const value = parseInt(event.target.value, 10);
+      return persist({ [key]: Number.isFinite(value) ? value : null });
+    });
+  });
+
+  $('reset-words').addEventListener('click', async () => {
+    await persist({
+      coupleWords: S.DEFAULT_COUPLE_WORDS.slice(),
+      transWords: S.DEFAULT_TRANS_WORDS.slice()
+    });
+    renderSettings();
   });
 
   $('unreadSelectors').addEventListener('change', async (event) => {
