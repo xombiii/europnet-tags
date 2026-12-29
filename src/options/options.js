@@ -8,7 +8,7 @@
 
   const BUILTIN_HOSTS = ['*://*.europnet.org/*', '*://europnet.org/*'];
   const CHECKBOXES = ['showInMessages', 'showInNicklist', 'showInSidebar', 'showWhisperFlag', 'hideWhispered', 'detectAliases', 'highlightUnread', 'unreadToTop', 'showNoteTooltip',
-    'blockCouples', 'blockTrans', 'blockCustom', 'blockInLocation', 'ageFilter', 'quickReplies', 'quickSend', 'contextMenuEnabled'];
+    'blockCouples', 'blockTrans', 'blockCustom', 'blockInLocation', 'ageFilter', 'quickReplies', 'quickSend', 'archiveEnabled', 'archiveShowUnread', 'showArchived', 'contextMenuEnabled'];
 
   const WORD_LISTS = ['coupleWords', 'transWords', 'customWords', 'quickMessages'];
   const AGE_FIELDS = ['ageMin', 'ageMax'];
@@ -148,6 +148,12 @@
       const value = parseInt(event.target.value, 10);
       return persist({ [key]: Number.isFinite(value) ? value : null });
     });
+  });
+
+  $('restore-archives').addEventListener('click', async () => {
+    if (!window.confirm('Restaurer toutes les conversations archivées ?')) return;
+    await S.clearArchived();
+    status('Archives restaurées');
   });
 
   $('reset-quick').addEventListener('click', async () => {

@@ -7,6 +7,7 @@
  *   settings    : voir DEFAULT_SETTINGS
  *   seen        : historique local des pseudos vus { "<pseudo>": { nick, age, city, first, last, count } }
  *   aliasIgnore : alias écartés { "<candidat>|<pseudo tagué>": horodatage }
+ *   archived    : conversations archivées (masquées dans la barre de gauche) { "<pseudo>": { nick, at } }
  */
 (function (global) {
   'use strict';
@@ -80,6 +81,9 @@
     quickReplies: true,
     quickSend: true,
     quickMessages: DEFAULT_QUICK_MESSAGES.slice(),
+    archiveEnabled: true,
+    archiveShowUnread: true,
+    showArchived: false,
     badgeSize: 10,
     showNoteTooltip: true,
     contextMenuEnabled: true,
@@ -92,11 +96,12 @@
   }
 
   async function loadAll() {
-    const data = await api.storage.local.get({ tags: {}, settings: {}, aliasIgnore: {} });
+    const data = await api.storage.local.get({ tags: {}, settings: {}, aliasIgnore: {}, archived: {} });
     return {
       tags: data.tags || {},
       settings: Object.assign({}, DEFAULT_SETTINGS, data.settings || {}),
-      aliasIgnore: data.aliasIgnore || {}
+      aliasIgnore: data.aliasIgnore || {},
+      archived: data.archived || {}
     };
   }
 
@@ -259,6 +264,28 @@
     await api.storage.local.set({ aliasIgnore: ignore });
   }
 
+  /* Archives : conversations que l'on ne veut plus voir dans la barre de gauche.
+     `nicks` = un pseudo ou une liste ; `on` = true pour archiver, false pour restaurer.
+     Renvoie la table à jour. */
+  async function setArchived(nicks, on) {
+    const list = (Array.isArray(nicks) ? nicks : [nicks]).map((n) => String(n || '').trim()).filter(Boolean);
+    const data = await api.storage.local.get({ archived: {} });
+    const archived = data.archived || {};
+    const now = Date.now();
+    list.forEach((nick) => {
+      const key = normalize(nick);
+      if (!key) return;
+      if (on) archived[key] = { nick, at: now };
+      else delete archived[key];
+    });
+    await api.storage.local.set({ archived });
+    return archived;
+  }
+
+  async function clearArchived() {
+    await api.storage.local.set({ archived: {} });
+  }
+
   global.ENTag = {
     api,
     TAGS,
@@ -281,6 +308,8 @@
     mergeSeen,
     clearSeen,
     loadAliasIgnore,
-    ignoreAlias
+    ignoreAlias,
+    setArchived,
+    clearArchived
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

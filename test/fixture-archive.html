@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Fixture — archivage des conversations (barre de gauche défilante)</title>
+  <style>
+    body { margin: 0; display: flex; height: 100vh; font: 13px system-ui, sans-serif; }
+    .kiwi-statebrowser { width: 220px; background: #0f4c81; color: #e6f0fa; display: flex; flex-direction: column; }
+    .kiwi-statebrowser h3 { margin: 8px 8px 4px; font-size: 11px; text-transform: uppercase; opacity: .7; }
+    .kiwi-statebrowser-scroll { flex: 1; overflow-y: auto; }
+    .kiwi-statebrowser-channel { padding: 4px 10px; cursor: pointer; display: flex; justify-content: space-between; }
+    .kiwi-statebrowser-channel-active { background: rgba(255,255,255,.2); }
+    .kiwi-statebrowser-usercard { padding: 8px; background: #0b3a63; }
+    .stage { flex: 1; display: flex; flex-direction: column; }
+    .conv-header { padding: 8px 12px; background: #dbeafe; font-weight: 600; }
+    .kiwi-messagelist { flex: 1; padding: 8px 12px; }
+    .kiwi-controlinput { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid #cbd5e1; height: 44px; box-sizing: border-box; }
+    .kiwi-controlinput-editor { flex: 1; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 8px; }
+  </style>
+</head>
+<body>
+  <nav class="kiwi-statebrowser">
+    <div class="kiwi-statebrowser-scroll" id="scroll">
+      <h3 id="h-channels">Channels</h3>
+      <div class="kiwi-statebrowser-channel" id="chan"><span class="kiwi-statebrowser-channel-name">#BDSM</span></div>
+      <h3 id="h-messages">Messages</h3>
+      <div id="dms"></div>
+    </div>
+    <div class="kiwi-statebrowser-usercard"><span class="kiwi-statebrowser-user-nick">MagicWand</span></div>
+  </nav>
+  <main class="stage">
+    <div class="conv-header" id="conv-header">#BDSM</div>
+    <div class="kiwi-messagelist" id="messages">
+      <div class="kiwi-messagelist-message"><span class="kiwi-messagelist-nick">Inconnu_42</span> bonjour</div>
+    </div>
+    <div class="kiwi-controlinput" id="composer">
+      <div class="kiwi-controlinput-user"><span class="kiwi-controlinput-user-nick">MagicWand</span></div>
+      <div class="kiwi-controlinput-editor" id="editor" contenteditable="true"></div>
+    </div>
+  </main>
+  <script>
+    /* ?lone=1 : une seule conversation privée */
+    const q = new URLSearchParams(location.search);
+    const names = q.get('lone') ? ['Soraka'] : ['Soraka', 'anais-24', 'luna_75', 'Prin_Cesse', 'Clara_prpvs57', 'Kevin33', 'Marie-Jo'];
+    const dms = document.getElementById('dms');
+    names.forEach((n) => {
+      const d = document.createElement('div');
+      d.className = 'kiwi-statebrowser-channel';
+      d.innerHTML = '<span class="kiwi-statebrowser-channel-name"></span>';
+      d.querySelector('span').textContent = n;
+      d.addEventListener('click', () => {
+        document.querySelectorAll('.kiwi-statebrowser-channel-active').forEach((e) => e.classList.remove('kiwi-statebrowser-channel-active'));
+        d.classList.add('kiwi-statebrowser-channel-active');
+        document.getElementById('conv-header').textContent = n;
+        document.body.dataset.opened = n;
+      });
+      dms.appendChild(d);
+    });
+  </script>
+</body>
+</html>

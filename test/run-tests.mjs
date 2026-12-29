@@ -1081,6 +1081,180 @@ await page.keyboard.press('Escape');
 await page.waitForTimeout(200);
 check('panneau : Échap le ferme', !(await qpanel.isVisible()));
 
+/* 18. Archives : masquer les conversations de la barre de gauche --------------- */
+const archUrl = (query) => pathToFileURL(join(here, 'fixture-archive.html')).href + (query || '');
+const loadArch = async (query) => {
+  await page.goto(archUrl(query));
+  await inject();
+  await page.waitForTimeout(700);
+};
+const aRow = (nick) => page.evaluate((n) => {
+  const el = Array.from(document.querySelectorAll('.kiwi-statebrowser-channel-name')).find((e) => e.textContent.trim() === n);
+  const row = el.closest('.kiwi-statebrowser-channel');
+  return { display: getComputedStyle(row).display, attr: row.getAttribute('data-entag-archived'), opacity: getComputedStyle(row).opacity };
+}, nick);
+const aHidden = async (nick) => (await aRow(nick)).display === 'none';
+const aStore = () => page.evaluate(() => Object.keys((globalThis.__entagStore.archived) || {}).sort());
+const archChip = page.locator('.entag-archive-chip');
+const archPanel = page.locator('.entag-archive-panel');
+const rightClick = async (nick) => {
+  await page.locator('.kiwi-statebrowser-channel-name', { hasText: new RegExp('^' + nick + '$') }).click({ button: 'right' });
+  await page.waitForTimeout(150);
+};
+const archiveViaMenu = async (nick) => {
+  await rightClick(nick);
+  await page.locator('.entag-menu__archive button').click();
+  await page.waitForTimeout(450);
+};
+
+await loadArch('');
+check('archives : le bouton « Archives (0) » apparaît en bas de la liste de gauche',
+  (await archChip.isVisible()) && /Archives \(0\)/.test(await archChip.textContent()), await archChip.textContent().catch(() => null));
+const chipPos = await page.evaluate(() => {
+  const c = document.querySelector('.entag-archive-chip').getBoundingClientRect();
+  const s = document.getElementById('scroll').getBoundingClientRect();
+  return { inside: c.left >= s.left && c.right <= s.right + 1 && c.bottom <= s.bottom + 1 && c.top >= s.top };
+});
+check('archives : le bouton est dans la zone de la liste, pas sur la barre d\'écriture', chipPos.inside, chipPos);
+
+await rightClick('anais-24');
+check('archives : le menu clic droit propose « Archiver la conversation » pour une conversation ouverte',
+  (await page.locator('.entag-menu__archive button').isVisible()) && /Archiver la conversation/.test(await page.locator('.entag-menu__archive button').textContent()));
+await page.keyboard.press('Escape');
+await page.locator('.kiwi-messagelist-nick').click({ button: 'right' });
+await page.waitForTimeout(150);
+check('archives : pas de bouton d\'archivage pour un pseudo sans conversation (Inconnu_42)',
+  !(await page.locator('.entag-menu__archive button').isVisible()));
+await page.keyboard.press('Escape');
+
+await archiveViaMenu('anais-24');
+check('archives : « Archiver » masque la conversation, les autres restent', (await aHidden('anais-24')) && !(await aHidden('Soraka')) && !(await aHidden('luna_75')), await aRow('anais-24'));
+check('archives : enregistré dans le stockage', (await aStore()).join(',') === 'anais-24', await aStore());
+check('archives : le compteur passe à 1', /Archives \(1\)/.test(await archChip.textContent()), await archChip.textContent());
+const kept = await page.evaluate(() => ({
+  h1: getComputedStyle(document.getElementById('h-messages')).display,
+  h2: getComputedStyle(document.getElementById('h-channels')).display,
+  chan: getComputedStyle(document.getElementById('chan')).display,
+  composer: getComputedStyle(document.getElementById('composer')).display,
+  editor: getComputedStyle(document.getElementById('editor')).display
+}));
+check('archives : titres, salon et barre d\'écriture ne sont jamais masqués', Object.values(kept).every((v) => v !== 'none'), kept);
+
+/* Nouveau message : la conversation archivée réapparaît, puis se remasque. */
+await page.evaluate(() => {
+  const box = Array.from(document.querySelectorAll('.kiwi-statebrowser-channel-name')).find((e) => e.textContent.trim() === 'anais-24').closest('.kiwi-statebrowser-channel');
+  const s = document.createElement('span'); s.className = 'kiwi-statebrowser-channel-label'; s.textContent = '2'; box.appendChild(s);
+});
+await page.waitForTimeout(600);
+check('archives : un nouveau message réaffiche la conversation archivée', !(await aHidden('anais-24')) && (await aRow('anais-24')).attr === 'show', await aRow('anais-24'));
+check('archives : elle apparaît aussi dans le panneau « Non lus »', /anais-24/.test(await page.locator('.entag-unread-panel').textContent().catch(() => '')));
+await page.evaluate(() => document.querySelectorAll('.kiwi-statebrowser-channel-label').forEach((e) => e.remove()));
+await page.waitForTimeout(600);
+check('archives : une fois lue, elle se remasque', await aHidden('anais-24'), await aRow('anais-24'));
+
+/* Conversation ouverte en ce moment : jamais masquée. */
+await archiveViaMenu('luna_75');
+await page.locator('.kiwi-statebrowser-channel-name', { hasText: /^Soraka$/ }).click();
+await page.evaluate(() => document.querySelectorAll('.kiwi-statebrowser-channel-active').forEach((e) => e.classList.remove('kiwi-statebrowser-channel-active')));
+await page.evaluate(() => {
+  Array.from(document.querySelectorAll('.kiwi-statebrowser-channel-name')).find((e) => e.textContent.trim() === 'luna_75').closest('.kiwi-statebrowser-channel').classList.add('kiwi-statebrowser-channel-active');
+});
+await page.waitForTimeout(600);
+check('archives : la conversation ouverte reste visible', !(await aHidden('luna_75')), await aRow('luna_75'));
+await page.evaluate(() => document.querySelectorAll('.kiwi-statebrowser-channel-active').forEach((e) => e.classList.remove('kiwi-statebrowser-channel-active')));
+await page.waitForTimeout(600);
+check('archives : et se remasque quand on la quitte', await aHidden('luna_75'), await aRow('luna_75'));
+
+/* Panneau. */
+await archChip.click();
+await page.waitForTimeout(250);
+const archItems = await page.locator('.entag-aitem').allTextContents();
+check('archives : le panneau liste les conversations archivées (ordre alphabétique)',
+  (await archPanel.isVisible()) && archItems.join('|') === 'anais-24|luna_75', archItems);
+check('archives : le panneau est dans la fenêtre et juste au-dessus du bouton', await page.evaluate(() => {
+  const p = document.querySelector('.entag-archive-panel').getBoundingClientRect();
+  const c = document.querySelector('.entag-archive-chip').getBoundingClientRect();
+  return p.top >= 0 && p.left >= 0 && p.right <= window.innerWidth && p.bottom <= c.top + 1;
+}));
+
+await archPanel.locator('input[data-action="reveal"]').check();
+await page.waitForTimeout(500);
+check('archives : « Afficher les archives » : visibles, grisées', !(await aHidden('anais-24')) && Number((await aRow('anais-24')).opacity) < 1, await aRow('anais-24'));
+await archPanel.locator('input[data-action="reveal"]').uncheck();
+await page.waitForTimeout(500);
+check('archives : décocher les remasque', await aHidden('anais-24') && await aHidden('luna_75'));
+
+await archPanel.locator('.entag-arestore', { hasText: 'Restaurer' }).first().click();
+await page.waitForTimeout(500);
+check('archives : « Restaurer » réaffiche la conversation et met le stockage à jour',
+  !(await aHidden('anais-24')) && (await aStore()).join(',') === 'luna_75', await aStore());
+
+/* Ouvrir une conversation archivée depuis le panneau. */
+await archPanel.locator('.entag-aitem', { hasText: 'luna_75' }).click();
+await page.waitForTimeout(500);
+check('archives : cliquer un nom du panneau ouvre la conversation', (await page.evaluate(() => document.body.dataset.opened)) === 'luna_75');
+check('archives : le panneau se referme', !(await archPanel.isVisible()));
+await page.evaluate(() => document.querySelectorAll('.kiwi-statebrowser-channel-active').forEach((e) => e.classList.remove('kiwi-statebrowser-channel-active')));
+await page.waitForTimeout(500);
+
+/* Archiver d'un coup les « pas fiable ». */
+await page.evaluate(() => browser.storage.local.set({ tags: {
+  prin_cesse: { nick: 'Prin_Cesse', tag: 'red', note: '' }, kevin33: { nick: 'Kevin33', tag: 'green', note: '' }
+} }));
+await page.waitForTimeout(500);
+await archChip.click();
+await page.waitForTimeout(250);
+check('archives : le bouton propose d\'archiver les « pas fiable » (1)', /\(1\)/.test(await archPanel.locator('button[data-action="red"]').textContent()), await archPanel.locator('button[data-action="red"]').textContent());
+await archPanel.locator('button[data-action="red"]').click();
+await page.waitForTimeout(600);
+check('archives : seuls les rouges sont archivés (Prin_Cesse oui, Kevin33 non)',
+  (await aHidden('Prin_Cesse')) && !(await aHidden('Kevin33')), { p: await aRow('Prin_Cesse'), k: await aRow('Kevin33') });
+
+/* Tout restaurer. */
+await page.keyboard.press('Escape');
+await archChip.click();
+await page.waitForTimeout(250);
+await archPanel.locator('button[data-action="restore-all"]').click();
+await page.waitForTimeout(500);
+check('archives : « Tout restaurer » vide les archives', (await aStore()).length === 0 && !(await aHidden('Prin_Cesse')) && !(await aHidden('luna_75')), await aStore());
+
+/* Synchronisation par le stockage (autre fenêtre) : tout archiver, rien d'autre ne disparaît. */
+await page.evaluate(() => browser.storage.local.set({ archived: Object.fromEntries(
+  ['Soraka', 'anais-24', 'luna_75', 'Prin_Cesse', 'Clara_prpvs57', 'Kevin33', 'Marie-Jo'].map((n) => [n.toLowerCase(), { nick: n, at: 1 }])) }));
+await page.waitForTimeout(700);
+const allHidden = await page.evaluate(() => Array.from(document.querySelectorAll('#dms .kiwi-statebrowser-channel')).every((e) => getComputedStyle(e).display === 'none'));
+const survivors = await page.evaluate(() => ({
+  chan: getComputedStyle(document.getElementById('chan')).display,
+  hm: getComputedStyle(document.getElementById('h-messages')).display,
+  composer: getComputedStyle(document.getElementById('composer')).display,
+  editor: getComputedStyle(document.getElementById('editor')).display,
+  header: getComputedStyle(document.getElementById('conv-header')).display
+}));
+await page.waitForTimeout(600);
+check('archives : tout archiver masque les 7 conversations…', allHidden);
+check('archives : … mais pas le salon, les titres ni la barre d\'écriture', Object.values(survivors).every((v) => v !== 'none'), survivors);
+check('archives : le bouton reste accessible pour les retrouver', (await archChip.isVisible()) && /Archives \(7\)/.test(await archChip.textContent()), await archChip.textContent());
+
+/* Réglage coupé. */
+await page.evaluate(() => browser.storage.local.set({ settings: Object.assign({}, ENTag.DEFAULT_SETTINGS, { archiveEnabled: false }) }));
+await page.waitForTimeout(700);
+check('archives : réglage coupé → tout réapparaît et le bouton disparaît',
+  !(await aHidden('Soraka')) && !(await aHidden('Marie-Jo')) && !(await archChip.isVisible()));
+await page.evaluate(() => browser.storage.local.set({ settings: Object.assign({}, ENTag.DEFAULT_SETTINGS, { archiveShowUnread: false }) }));
+await page.waitForTimeout(700);
+await page.evaluate(() => {
+  const box = Array.from(document.querySelectorAll('.kiwi-statebrowser-channel-name')).find((e) => e.textContent.trim() === 'Soraka').closest('.kiwi-statebrowser-channel');
+  const s = document.createElement('span'); s.className = 'kiwi-statebrowser-channel-label'; s.textContent = '3'; box.appendChild(s);
+});
+await page.waitForTimeout(600);
+check('archives : « réafficher si nouveau message » coupé → elle reste masquée', await aHidden('Soraka'), await aRow('Soraka'));
+
+/* Une conversation seule n'est jamais masquée. */
+await loadArch('?lone=1');
+await page.evaluate(() => browser.storage.local.set({ archived: { soraka: { nick: 'Soraka', at: 1 } } }));
+await page.waitForTimeout(700);
+check('archives : une conversation seule n\'est pas masquée (on ne risque pas de vider la liste)', !(await aHidden('Soraka')), await aRow('Soraka'));
+
 await browser.close();
 
 const failed = results.filter((r) => !r.ok);

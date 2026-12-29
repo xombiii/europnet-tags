@@ -52,6 +52,20 @@ localement dans le navigateur.
   suite de mots ; accents et majuscules ignorés). Un pseudo tagué « Fiable », ton propre pseudo et
   quelqu'un qui vient de t'écrire ne sont jamais masqués ; ni la barre de gauche, ni les messages
   du salon, ni l'en-tête de la liste (« Nick / Age / Location ») ne sont touchés.
+- **Archives (barre de gauche, rubrique MESSAGES)** : pour ne plus voir les conversations avec
+  des gens dont tu ne veux plus entendre parler. Clic droit sur un pseudo de la barre de gauche
+  → **« Archiver la conversation »** : sa ligne disparaît de la liste (rien n'est supprimé du site).
+  Le bouton **« 🗄 Archives (N) »**, en bas de la liste, ouvre un panneau pour :
+  - voir les conversations archivées (clic sur un nom = ouvre la conversation) et les **restaurer**
+    une à une ou **tout restaurer** ;
+  - **les afficher grisées** dans la liste au lieu de les masquer ;
+  - **archiver d'un coup toutes les conversations tagguées « pas fiable »** (rouge) ;
+  - choisir de **réafficher** une conversation archivée quand un nouveau message arrive (par défaut
+    oui : tu ne rates rien, elle apparaît aussi dans « Non lus », puis se remasque une fois lue).
+  La conversation ouverte en ce moment n'est jamais masquée, ni une conversation seule dans la
+  liste, ni le salon, les titres ou la barre d'écriture. Les archives restent dans le navigateur
+  (`storage.local`, clé `archived`) et ne sont pas dans l'export JSON des tags. Réglages dans les
+  options (section « Archives »).
 - **Réponses rapides (messages privés)** : une icône **« ⚡ Réponses rapides »** apparaît juste
   au-dessus de la zone d'écriture, à gauche, quand tu es dans une conversation privée. Un clic
   ouvre la liste de tes messages préparés ; cliquer sur l'un d'eux l'envoie (zone d'écriture
@@ -185,5 +199,6 @@ les messages non lus dans la barre de gauche (compteur, classe, sélecteur perso
 conversation ouverte, glow, panneau « Non lus » épinglé même liste défilée, clic qui ouvre la
 conversation, réglages, conversation unique), l'instance unique et le nettoyage des restes, les filtres de profils (mots-clés, faux amis comme
 « Complexeee » ou « Travelgirl », âges min / max, localisation, exemptions, bouton et panneau)
+les archives (menu clic droit, bouton et panneau, nouveau message qui réaffiche, conversation ouverte, tout archiver / restaurer, « pas fiable » en un clic, liste qui ne se vide jamais, synchronisation par le stockage, réglages),
 les réponses rapides (icône en conversation privée, absente dans un salon, envoi par Entrée ou par le bouton du site,
 brouillon protégé, {nick}, ajout / suppression, réglages, doublon de clic) et le mode pipette.

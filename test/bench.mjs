@@ -7,6 +7,7 @@
  *   node test/bench.mjs none            mesure la page seule (référence)
  *   NOUNREAD=1 node test/bench.mjs      sans les bascules « non lu »
  *   HIDE=1 node test/bench.mjs          avec le filtre « masquer les whisp » actif
+ *   CONVS=400 ARCHIVE=1 node test/bench.mjs   400 conversations à gauche, les 3/4 archivées
  *
  * Repère : « ScriptDuration » = temps passé dans les scripts (extension comprise) sur 6 s ;
  * il doit rester de l'ordre de 100 ms.
@@ -37,7 +38,7 @@ body{margin:0;display:flex;height:100vh;font:13px sans-serif}
 </style></head><body>
 <nav class="kiwi-statebrowser"><div id="player">No Station Selected</div><div id="clock">0</div>
  <div class="kiwi-statebrowser-channel"><span class="kiwi-statebrowser-channel-name">#BDSM</span></div>
- ${NAMES.slice(0, 60).map((n) => `<div class="kiwi-statebrowser-channel"><span class="kiwi-statebrowser-channel-name">${n}</span></div>`).join('')}
+ ${NAMES.slice(0, Number(process.env.CONVS || 60)).map((n) => `<div class="kiwi-statebrowser-channel"><span class="kiwi-statebrowser-channel-name">${n}</span></div>`).join('')}
 </nav>
 <main class="kiwi-messagelist" id="messages">
  ${Array.from({ length: 400 }, (_, i) => `<div class="kiwi-messagelist-message"><span class="kiwi-messagelist-nick">${NAMES[(i * 13) % 800]}</span> <span>message ${i}</span></div>`).join('')}
@@ -47,7 +48,7 @@ body{margin:0;display:flex;height:100vh;font:13px sans-serif}
 </div></aside></body></html>`;
 
 const MOCK = `(()=>{const l=[];const clone=v=>v===undefined?undefined:JSON.parse(JSON.stringify(v));
-const d={tags:{},settings:{${process.env.HIDE ? 'hideWhispered:true' : ''}}};
+const d={tags:{},settings:{${process.env.HIDE ? 'hideWhispered:true' : ''}},archived:${process.env.ARCHIVE ? JSON.stringify(Object.fromEntries(NAMES.slice(0, Number(process.env.CONVS || 60)).filter((_, i) => i % 4 !== 0).map((n) => [n.toLowerCase(), { nick: n, at: 1 }]))) : '{}'}};
 for(let i=0;i<30;i++){const n='user'+(i*7919%10007).toString(36)+'_'+(18+i%40);d.tags[n.toLowerCase()]={nick:n,tag:['green','yellow','red'][i%3],note:'',updatedAt:1};}
 globalThis.__entagStore=d;globalThis.browser={storage:{local:{async get(x){const o={};for(const k of Object.keys(x||d))o[k]=d[k]===undefined?x[k]:clone(d[k]);return o},async set(p){const c={};for(const [k,v] of Object.entries(p)){c[k]={newValue:v};d[k]=clone(v)}l.forEach(f=>f(c,'local'))}},onChanged:{addListener:f=>l.push(f)}},runtime:{onMessage:{addListener(){}}}}})();`;
 

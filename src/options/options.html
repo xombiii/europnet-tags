@@ -28,6 +28,21 @@
   </section>
 
   <section>
+    <h2>Archives (barre de gauche, rubrique MESSAGES)</h2>
+    <p class="hint">
+      Clic droit sur un pseudo de la barre de gauche → « Archiver la conversation » : elle disparaît de
+      la liste. Le bouton « 🗄 Archives » en bas de la liste permet de les retrouver, de les restaurer, ou
+      d'archiver d'un coup toutes les conversations « pas fiable ». Rien n'est supprimé du site.
+    </p>
+    <label class="check"><input type="checkbox" id="archiveEnabled"> Activer les archives</label>
+    <label class="check"><input type="checkbox" id="archiveShowUnread"> Réafficher une conversation archivée quand un nouveau message arrive</label>
+    <label class="check"><input type="checkbox" id="showArchived"> Afficher les archives dans la liste (grisées) au lieu de les masquer</label>
+    <div class="inline">
+      <button type="button" id="restore-archives">Restaurer toutes les archives</button>
+    </div>
+  </section>
+
+  <section>
     <h2>Réponses rapides (messages privés)</h2>
     <p class="hint">
       Une icône « ⚡ Réponses rapides » apparaît au-dessus de la zone d'écriture dans une conversation

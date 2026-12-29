@@ -22,7 +22,9 @@
  * 10. icône « Réponses rapides » au-dessus de la zone d'écriture d'une conversation
  *    privée : un clic sur un message préparé l'envoie (ou le dépose dans la zone
  *    d'écriture) ;
- * 11. une seule instance active par page, et nettoyage des restes d'une version
+ * 11. archivage des conversations de la barre de gauche : on masque celles dont on ne veut
+ *    plus (menu clic droit ou bouton « Archives »), sauf si un nouveau message arrive ;
+ * 12. une seule instance active par page, et nettoyage des restes d'une version
  *    précédente (boutons fantômes) au chargement.
  */
 (function () {
@@ -39,7 +41,7 @@
   let shutDown = false;
 
   const OWN_CLASSES = '.entag-badge, .entag-alias, .entag-whisper, .entag-filter, .entag-filters-chip, .entag-filters-panel, ' +
-    '.entag-unread-panel, .entag-quick-chip, .entag-quick-panel, .entag-menu, .entag-toast';
+    '.entag-unread-panel, .entag-quick-chip, .entag-quick-panel, .entag-archive-chip, .entag-archive-panel, .entag-menu, .entag-toast';
   /* Liste des membres (à droite). */
   const NICKLIST_SCOPE = '[class*="nicklist" i], [class*="memberlist" i], [class*="userlist" i], ' +
     '[class*="member-list" i], [class*="user-list" i]';
@@ -66,7 +68,7 @@
   const CHIP_REFRESH_MS = 200;     /* idem pour la position du bouton de filtre */
   const SEEN_REFRESH_MS = 10 * 60 * 1000;
 
-  let state = { tags: {}, settings: Object.assign({}, S.DEFAULT_SETTINGS), aliasIgnore: {} };
+  let state = { tags: {}, settings: Object.assign({}, S.DEFAULT_SETTINGS), aliasIgnore: {}, archived: {} };
   let selector = '';
   let ready = false;
   let observer = null;
@@ -648,6 +650,277 @@
     return null;
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Archives : masquer les conversations dont on ne veut plus             */
+  /* ------------------------------------------------------------------ */
+
+  let leftRows = [];            /* dernier relevé des conversations de la barre de gauche */
+  let archiveMarked = new Set(); /* lignes portant data-entag-archived */
+  let archiveChip = null;
+  let archivePanel = null;
+  let archiveOpen = false;
+  let archiveSig = '';
+  const archiveRowCache = new WeakMap();
+
+  const archiveOn = () => state.settings.archiveEnabled !== false;
+  const isArchived = (key) => !!(state.archived && state.archived[key]);
+
+  /* Ligne à masquer pour une conversation : un vrai élément de liste (il a des « sœurs »
+     qui contiennent chacune un pseudo). Une conversation seule, ou un bloc qui contient une
+     zone de saisie, n'est jamais masquée : on ne risque pas de faire disparaître la liste. */
+  function archiveRowOf(el) {
+    const cached = archiveRowCache.get(el);
+    if (cached && cached.epoch === structureEpoch && cached.row && cached.row.isConnected && cached.row.contains(el)) {
+      return cached.row;
+    }
+    const row = rowOf(el, false);
+    archiveRowCache.set(el, { row, epoch: structureEpoch });
+    return row;
+  }
+
+  /* Pose / retire l'attribut sur les lignes : 'hide' (masquée) ou 'show' (archivée mais
+     affichée : archives dépliées, ou nouveau message). Rien n'est déplacé dans la liste du site. */
+  function applyArchive(rows) {
+    const marked = new Set();
+    if (archiveOn()) {
+      const reveal = state.settings.showArchived === true;
+      rows.forEach((r) => {
+        if (!isArchived(r.key) || ownNicks.has(r.key)) return;
+        const row = archiveRowOf(r.el);
+        if (!row || row.contains(document.activeElement)) return;
+        const keep = r.current || (r.count > 0 && state.settings.archiveShowUnread !== false);
+        const value = reveal || keep ? 'show' : 'hide';
+        if (row.getAttribute('data-entag-archived') !== value) row.setAttribute('data-entag-archived', value);
+        marked.add(row);
+      });
+    }
+    archiveMarked.forEach((row) => {
+      if (!marked.has(row)) row.removeAttribute('data-entag-archived');
+    });
+    archiveMarked = marked;
+  }
+
+  async function archiveNicks(nicks, on) {
+    state.archived = await S.setArchived(nicks, on);
+    refreshWhisper();
+    scheduleChipUpdate();
+    updateArchiveChip();
+  }
+
+  const nickCollator = typeof Intl !== 'undefined' ? new Intl.Collator('fr', { sensitivity: 'base' }) : null;
+
+  /* Conversations archivées présentes dans la barre de gauche (sans doublon). */
+  function archivedRows() {
+    const seenKeys = new Set();
+    return leftRows.filter((r) => {
+      if (!isArchived(r.key) || seenKeys.has(r.key)) return false;
+      seenKeys.add(r.key);
+      return true;
+    });
+  }
+
+  /* Conversations tagguées « Pas fiable » (rouge) pas encore archivées. */
+  function redCandidates() {
+    const seenKeys = new Set();
+    return leftRows.filter((r) => {
+      if (seenKeys.has(r.key)) return false;
+      const tagged = state.tags[r.key];
+      if (!tagged || tagged.tag !== 'red' || isArchived(r.key) || r.current) return false;
+      seenKeys.add(r.key);
+      return true;
+    });
+  }
+
+  function buildArchivePanel() {
+    const panel = document.createElement('div');
+    panel.className = 'entag-archive-panel';
+    panel.hidden = true;
+    panel.innerHTML =
+      '<div class="entag-archive-panel__title"></div>' +
+      '<label class="entag-archive-check"><input type="checkbox" data-action="reveal"> Afficher les archives dans la liste</label>' +
+      '<label class="entag-archive-check"><input type="checkbox" data-action="unread"> Réafficher si un nouveau message arrive</label>' +
+      '<div class="entag-archive-list"></div>' +
+      '<div class="entag-archive-actions">' +
+        '<button type="button" data-action="red"></button>' +
+        '<button type="button" data-action="restore-all">Tout restaurer</button>' +
+      '</div>' +
+      '<div class="entag-archive-panel__foot">Clic droit sur un pseudo de la barre de gauche → « Archiver la conversation ».</div>';
+
+    panel.addEventListener('click', (event) => {
+      const open = event.target.closest('.entag-aitem');
+      const restore = event.target.closest('.entag-arestore');
+      const action = event.target.closest('[data-action]');
+      if (open) {
+        event.preventDefault();
+        const row = leftRows.find((r) => r.key === open.dataset.key);
+        archiveOpen = false;
+        panel.hidden = true;
+        /* On relaie le clic sur la conversation du site : c'est elle qui s'ouvre. */
+        if (row && row.el.isConnected) row.el.click();
+      } else if (restore) {
+        event.preventDefault();
+        void archiveNicks(restore.dataset.nick, false);
+      } else if (action && action.dataset.action === 'red') {
+        event.preventDefault();
+        const list = redCandidates();
+        if (!list.length) return;
+        void archiveNicks(list.map((r) => r.nick), true)
+          .then(() => toast(list.length + ' conversation' + (list.length > 1 ? 's' : '') + ' archivée' + (list.length > 1 ? 's' : '') + '.', 3500));
+      } else if (action && action.dataset.action === 'restore-all') {
+        event.preventDefault();
+        const list = archivedRows();
+        if (!list.length) return;
+        void archiveNicks(list.map((r) => r.nick), false);
+      }
+    });
+    panel.addEventListener('change', async (event) => {
+      const box = event.target.closest('input[data-action]');
+      if (!box) return;
+      const patch = box.dataset.action === 'reveal' ? { showArchived: box.checked } : { archiveShowUnread: box.checked };
+      state.settings = await S.saveSettings(patch);
+      refreshWhisper();
+      updateArchiveChip();
+    });
+    ['keydown', 'keyup', 'keypress'].forEach((type) => {
+      panel.addEventListener(type, (event) => {
+        if (type === 'keydown' && event.key === 'Escape') return;
+        event.stopPropagation();
+      });
+    });
+    panel.addEventListener('contextmenu', (event) => event.stopPropagation());
+    document.body.appendChild(panel);
+    return panel;
+  }
+
+  function refreshArchivePanel(panel, rows) {
+    const reds = redCandidates().length;
+    const sig = rows.map((r) => r.key + ':' + ((state.tags[r.key] || {}).tag || '')).join('|') + '#' + reds + '#' +
+      (state.settings.showArchived === true) + (state.settings.archiveShowUnread !== false);
+    if (sig === archiveSig) return;
+    archiveSig = sig;
+    panel.querySelector('.entag-archive-panel__title').textContent = 'Conversations archivées (' + rows.length + ')';
+    panel.querySelector('[data-action="reveal"]').checked = state.settings.showArchived === true;
+    panel.querySelector('[data-action="unread"]').checked = state.settings.archiveShowUnread !== false;
+    const red = panel.querySelector('button[data-action="red"]');
+    red.textContent = 'Archiver les « pas fiable » (' + reds + ')';
+    red.disabled = reds === 0;
+    panel.querySelector('button[data-action="restore-all"]').disabled = rows.length === 0;
+    const list = panel.querySelector('.entag-archive-list');
+    list.textContent = '';
+    if (!rows.length) {
+      const empty = document.createElement('div');
+      empty.className = 'entag-archive-empty';
+      empty.textContent = 'Aucune conversation archivée.';
+      list.appendChild(empty);
+      return;
+    }
+    rows.slice(0, 300).forEach((r) => {
+      const line = document.createElement('div');
+      line.className = 'entag-arow';
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'entag-aitem';
+      open.dataset.key = r.key;
+      open.title = 'Ouvrir la conversation avec ' + r.nick;
+      const tag = (state.tags[r.key] || {}).tag;
+      if (tag) {
+        const dot = document.createElement('span');
+        dot.className = 'entag-unread-dot entag-unread-dot--' + tag;
+        open.appendChild(dot);
+      }
+      const name = document.createElement('span');
+      name.textContent = r.nick;
+      open.appendChild(name);
+      const restore = document.createElement('button');
+      restore.type = 'button';
+      restore.className = 'entag-arestore';
+      restore.dataset.nick = r.nick;
+      restore.textContent = 'Restaurer';
+      line.append(open, restore);
+      list.appendChild(line);
+    });
+    if (rows.length > 300) {
+      const more = document.createElement('div');
+      more.className = 'entag-archive-empty';
+      more.textContent = '… et ' + (rows.length - 300) + ' autres (clic droit sur un pseudo pour les restaurer).';
+      list.appendChild(more);
+    }
+  }
+
+  function ensureArchiveChip() {
+    if (archiveChip && archiveChip.isConnected) return archiveChip;
+    archiveChip = document.createElement('button');
+    archiveChip.type = 'button';
+    archiveChip.className = 'entag-archive-chip';
+    archiveChip.hidden = true;
+    archiveChip.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      archiveOpen = !archiveOpen;
+      updateArchiveChip();
+    });
+    archiveChip.addEventListener('contextmenu', (event) => event.stopPropagation());
+    document.body.appendChild(archiveChip);
+    return archiveChip;
+  }
+
+  /* Zone de la liste des conversations : celle qui défile, sinon le premier bloc parent à
+     peu près de la hauteur de la barre (pas le bloc des seules conversations : il rétrécit
+     à mesure qu'on archive et le bouton remonterait avec lui). */
+  function archiveBoxOf(first) {
+    const scroller = scrollParentOf(first.el);
+    if (scroller) return scroller;
+    const wanted = window.innerHeight * 0.45;
+    let node = first.entry.parentElement || first.el.parentElement;
+    let last = node;
+    for (let i = 0; i < 8 && node && node !== document.body; i += 1) {
+      last = node;
+      if (node.getBoundingClientRect().height >= wanted) return node;
+      node = node.parentElement;
+    }
+    return last;
+  }
+
+  /* Bouton « Archives (N) » en bas de la liste des conversations (barre de gauche). */
+  function updateArchiveChip() {
+    const first = archiveOn() ? leftRows.find((r) => r.el.isConnected) : null;
+    const box = first ? archiveBoxOf(first) : null;
+    const rect = box ? box.getBoundingClientRect() : null;
+    if (!rect || rect.width < 80 || rect.height < 60 || rect.bottom < 0 || rect.top > window.innerHeight) {
+      if (archiveChip) archiveChip.hidden = true;
+      if (archivePanel) archivePanel.hidden = true;
+      return;
+    }
+
+    const rows = archivedRows();
+    const chip = ensureArchiveChip();
+    const label = '🗄 Archives (' + rows.length + ')';
+    if (chip.textContent !== label) chip.textContent = label;
+    chip.title = 'Conversations archivées : masquées dans cette liste (clic pour gérer)';
+    chip.classList.toggle('is-open', archiveOpen);
+    chip.hidden = false;
+    const top = Math.min(rect.bottom, window.innerHeight) - chip.offsetHeight - 6;
+    chip.style.left = Math.max(4, rect.left + 6) + 'px';
+    chip.style.top = Math.max(4, top) + 'px';
+
+    if (!archiveOpen) {
+      if (archivePanel) archivePanel.hidden = true;
+      return;
+    }
+    if (!archivePanel || !archivePanel.isConnected) {
+      archivePanel = buildArchivePanel();
+      archiveSig = '';
+    }
+    rows.sort((a, b) => (nickCollator ? nickCollator.compare(a.nick, b.nick) : a.nick.localeCompare(b.nick)));
+    refreshArchivePanel(archivePanel, rows);
+    archivePanel.hidden = false;
+    archivePanel.style.width = Math.max(240, Math.min(300, window.innerWidth - rect.left - 12)) + 'px';
+    archivePanel.style.maxHeight = Math.max(150, top - 14) + 'px';
+    const height = archivePanel.offsetHeight;
+    archivePanel.style.left = Math.max(4, Math.min(rect.left + 6, window.innerWidth - archivePanel.offsetWidth - 6)) + 'px';
+    archivePanel.style.top = Math.max(4, top - height - 6) + 'px';
+  }
+
   function buildUnreadPanel() {
     const panel = document.createElement('div');
     panel.className = 'entag-unread-panel';
@@ -783,6 +1056,7 @@
     updateFilterChip();
     updateFiltersChip();
     updateQuickChip();
+    updateArchiveChip();
   }
 
   function refreshListAnchor() {
@@ -1484,12 +1758,13 @@
     found.forEach(({ el, key, nick }) => {
       nicks.add(key);
       const entry = entryFor(el, others);
-      if (isCurrentEntry(el, entry)) currents.push({ kind: 'dm', nick });
+      const current = isCurrentEntry(el, entry);
+      if (current) currents.push({ kind: 'dm', nick });
       entries.add(entry);
       if (entry.parentElement) parents.add(entry.parentElement);
       const count = unreadOf(el, entry);
       if (count > 0) unread.set(key, Math.max(count, unread.get(key) || 0));
-      rows.push({ el, key, nick, entry, count });
+      rows.push({ el, key, nick, entry, count, current });
     });
     channelEls.forEach((el) => {
       if (isCurrentEntry(el, entryFor(el, others))) currents.push({ kind: 'channel', nick: '' });
@@ -1513,7 +1788,9 @@
     listParents = next.parents;
     conversation = next.shown;
     unreadRows = next.rows.filter((r) => r.count > 0);
+    leftRows = next.rows;
     applySidebarGlow(next.rows);
+    applyArchive(next.rows);
     updateUnreadPanel();
     return Array.from(changed);
   }
@@ -1565,7 +1842,8 @@
        node.classList.contains('entag-alias') || node.classList.contains('entag-filter') ||
        node.classList.contains('entag-unread-panel') || node.classList.contains('entag-filters-chip') ||
        node.classList.contains('entag-filters-panel') || node.classList.contains('entag-quick-chip') ||
-       node.classList.contains('entag-quick-panel') || node.classList.contains('entag-menu') || node.classList.contains('entag-toast'));
+       node.classList.contains('entag-quick-panel') || node.classList.contains('entag-archive-chip') ||
+       node.classList.contains('entag-archive-panel') || node.classList.contains('entag-menu') || node.classList.contains('entag-toast'));
   }
 
   /* Mutation qui n'ajoute / retire que nos propres éléments : on l'ignore. */
@@ -1698,6 +1976,9 @@
       '<div class="entag-menu__note">' +
         '<input type="text" class="entag-menu__input" placeholder="Note (Entrée pour enregistrer)" maxlength="300">' +
       '</div>' +
+      '<div class="entag-menu__archive" hidden>' +
+        '<button type="button" class="entag-menu__link" data-action="archive"></button>' +
+      '</div>' +
       '<div class="entag-menu__footer">' +
         '<button type="button" class="entag-menu__link" data-action="copy">Copier le pseudo</button>' +
         '<button type="button" class="entag-menu__link" data-action="close">Fermer</button>' +
@@ -1741,6 +2022,15 @@
     el.querySelectorAll('[data-tag]').forEach((btn) => {
       btn.classList.toggle('is-active', entry.tag === btn.dataset.tag);
     });
+    /* « Archiver » : seulement pour quelqu'un qui a une conversation dans la barre de gauche
+       (ou qui est déjà archivé, pour pouvoir le restaurer). */
+    const key = nick.toLowerCase();
+    const archiveBox = el.querySelector('.entag-menu__archive');
+    const canArchive = archiveOn() && !ownNicks.has(key) && (whisperNicks.has(key) || isArchived(key));
+    archiveBox.hidden = !canArchive;
+    if (canArchive) {
+      archiveBox.querySelector('button').textContent = isArchived(key) ? 'Sortir des archives' : 'Archiver la conversation';
+    }
     el.hidden = false;
 
     const rect = el.getBoundingClientRect();
@@ -1810,6 +2100,15 @@
     if (action === 'alias-apply') return void applyAlias();
     if (action === 'alias-ignore') return void ignoreAliasFor();
     if (action === 'close') return closeMenu();
+    if (action === 'archive') {
+      const nick = menuNick;
+      const on = !isArchived(nick.toLowerCase());
+      closeMenu();
+      void archiveNicks(nick, on).then(() => toast(on
+        ? nick + ' archivé : sa conversation est masquée (bouton « Archives » en bas de la liste pour la retrouver).'
+        : nick + ' sorti des archives.', 4500));
+      return undefined;
+    }
     if (action === 'copy') {
       const nick = menuNick;
       navigator.clipboard.writeText(nick).then(
@@ -1933,6 +2232,10 @@
 
   function onKeyDown(event) {
     if (!alive() || event.key !== 'Escape') return;
+    if (archiveOpen) {
+      archiveOpen = false;
+      if (archivePanel) archivePanel.hidden = true;
+    }
     if (quickOpen) {
       quickOpen = false;
       if (quickPanel) quickPanel.hidden = true;
@@ -1948,6 +2251,10 @@
 
   function onDocumentPointerDown(event) {
     if (!alive()) return;
+    if (archiveOpen && !event.target.closest('.entag-archive-panel, .entag-archive-chip')) {
+      archiveOpen = false;
+      if (archivePanel) archivePanel.hidden = true;
+    }
     if (quickOpen && !event.target.closest('.entag-quick-panel, .entag-quick-chip')) {
       quickOpen = false;
       if (quickPanel) quickPanel.hidden = true;
@@ -1980,6 +2287,10 @@
     if (changes.aliasIgnore) {
       state.aliasIgnore = changes.aliasIgnore.newValue || {};
       aliasCache.clear();
+      rescan = true;
+    }
+    if (changes.archived) {
+      state.archived = changes.archived.newValue || {};
       rescan = true;
     }
     if (rescan) scheduleFullScan();
@@ -2058,7 +2369,7 @@
      (boutons « Whisp masqués » fantômes, pastilles, attributs). On repart d'une page propre. */
   function cleanupLeftovers() {
     document.querySelectorAll(OWN_CLASSES).forEach((node) => node.remove());
-    ['data-entag-hidden', 'data-entag-unread', 'data-entag-top', 'data-entag-order', 'data-entag-sorted',
+    ['data-entag-hidden', 'data-entag-archived', 'data-entag-unread', 'data-entag-top', 'data-entag-order', 'data-entag-sorted',
       'data-entag-whispered', 'data-entag-nick', 'data-entag-list'].forEach((name) => {
       document.querySelectorAll('[' + name + ']').forEach((node) => node.removeAttribute(name));
     });
