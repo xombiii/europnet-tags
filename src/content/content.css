@@ -94,6 +94,97 @@
   box-shadow: 0 0 0 1px rgba(96, 165, 250, .85), 0 0 12px 3px rgba(59, 130, 246, .6);
 }
 
+/* Icône « Réponses rapides » au-dessus de la zone d'écriture + son panneau. */
+.entag-quick-chip {
+  position: fixed !important;
+  z-index: 2147482000 !important;
+  margin: 0 !important;
+  padding: 4px 10px !important;
+  border: 1px solid rgba(255, 255, 255, .6) !important;
+  border-radius: 999px !important;
+  background: #0d9488 !important;
+  color: #ffffff !important;
+  font: 600 12px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important;
+  white-space: nowrap;
+  cursor: pointer !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, .4) !important;
+}
+
+.entag-quick-chip.is-unsure { background: #b45309 !important; }
+.entag-quick-chip:hover { filter: brightness(1.12); }
+.entag-quick-chip[hidden] { display: none !important; }
+
+.entag-quick-panel {
+  position: fixed !important;
+  z-index: 2147482700 !important;
+  box-sizing: border-box !important;
+  width: 340px;
+  max-width: calc(100vw - 16px);
+  max-height: 60vh;
+  overflow-y: auto;
+  margin: 0 !important;
+  padding: 10px !important;
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 10px !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, .3) !important;
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important;
+}
+
+.entag-quick-panel[hidden] { display: none !important; }
+.entag-quick-panel__title { margin-bottom: 6px; font-weight: 700; }
+.entag-quick-empty { padding: 6px 2px; color: #64748b; }
+.entag-qrow { display: flex; align-items: stretch; gap: 4px; margin-bottom: 4px; }
+
+.entag-qitem {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px !important;
+  border: 1px solid #99f6e4 !important;
+  border-radius: 7px !important;
+  background: #f0fdfa !important;
+  color: #134e4a !important;
+  font: inherit !important;
+  text-align: left;
+  cursor: pointer !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entag-qitem:hover { background: #ccfbf1 !important; }
+
+.entag-qdel {
+  padding: 0 8px !important;
+  border: 0 !important;
+  border-radius: 7px !important;
+  background: transparent !important;
+  color: #94a3b8 !important;
+  font: 700 16px/1 system-ui, sans-serif !important;
+  cursor: pointer !important;
+}
+
+.entag-qdel:hover { color: #dc2626 !important; background: #fef2f2 !important; }
+.entag-quick-add { display: flex; gap: 4px; margin-top: 6px; }
+.entag-quick-add input { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 7px; font: inherit; }
+.entag-quick-add button, .entag-quick-panel__foot button {
+  padding: 4px 10px; border: 1px solid #cbd5e1; border-radius: 7px; background: #f8fafc; color: #0f172a; font: inherit; cursor: pointer;
+}
+
+.entag-quick-panel__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #e2e8f0;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.entag-quick-panel__foot span { flex: 1; }
+
 /* Bouton « Filtres » + panneau de réglages (couples, trans, mots, âges). */
 .entag-filters-chip {
   position: fixed !important;

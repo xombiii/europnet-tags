@@ -28,6 +28,23 @@
   </section>
 
   <section>
+    <h2>Réponses rapides (messages privés)</h2>
+    <p class="hint">
+      Une icône « ⚡ Réponses rapides » apparaît au-dessus de la zone d'écriture dans une conversation
+      privée : un clic sur un message l'envoie. Elle n'apparaît pas dans un salon.
+    </p>
+    <label class="check"><input type="checkbox" id="quickReplies"> Afficher l'icône « Réponses rapides »</label>
+    <label class="check"><input type="checkbox" id="quickSend"> Envoyer directement (sinon le message est seulement déposé dans la zone d'écriture, j'appuie sur Entrée)</label>
+    <label class="field">
+      Mes messages (un par ligne ; <code>{nick}</code> = pseudo de la conversation)
+      <textarea id="quickMessages" rows="5" spellcheck="false"></textarea>
+    </label>
+    <div class="inline">
+      <button type="button" id="reset-quick">Rétablir les messages par défaut</button>
+    </div>
+  </section>
+
+  <section>
     <h2>Masquer des profils dans les listes</h2>
     <p class="hint">
       S'applique à la liste des membres et à la recherche (pas aux messages du salon ni à tes

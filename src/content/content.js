@@ -19,7 +19,10 @@
  * 9. masque dans les listes (liste des membres, recherche) les couples, les trans et
  *    des mots personnalisés (pseudo ou colonne localisation), ainsi que les âges
  *    hors d'une fourchette ; bouton « Filtres » avec compteurs ;
- * 10. une seule instance active par page, et nettoyage des restes d'une version
+ * 10. icône « Réponses rapides » au-dessus de la zone d'écriture d'une conversation
+ *    privée : un clic sur un message préparé l'envoie (ou le dépose dans la zone
+ *    d'écriture) ;
+ * 11. une seule instance active par page, et nettoyage des restes d'une version
  *    précédente (boutons fantômes) au chargement.
  */
 (function () {
@@ -36,7 +39,7 @@
   let shutDown = false;
 
   const OWN_CLASSES = '.entag-badge, .entag-alias, .entag-whisper, .entag-filter, .entag-filters-chip, .entag-filters-panel, ' +
-    '.entag-unread-panel, .entag-menu, .entag-toast';
+    '.entag-unread-panel, .entag-quick-chip, .entag-quick-panel, .entag-menu, .entag-toast';
   /* Liste des membres (à droite). */
   const NICKLIST_SCOPE = '[class*="nicklist" i], [class*="memberlist" i], [class*="userlist" i], ' +
     '[class*="member-list" i], [class*="user-list" i]';
@@ -70,6 +73,9 @@
   let scanScheduled = false;
   let pickMode = false;
   let whisperNicks = new Set();
+  /* Zone d'écriture du tchat et conversation affichée (dm | channel | unknown). */
+  let composerEl = null;
+  let conversation = { kind: 'unknown', nick: '' };
   /* Filtres de profils compilés à partir des réglages (couples, trans, mots, âges). */
   let activeFilters = { any: false };
   /* Ton propre pseudo : jamais traité comme une conversation, jamais masqué. */
@@ -776,6 +782,7 @@
     updateUnreadPanel();
     updateFilterChip();
     updateFiltersChip();
+    updateQuickChip();
   }
 
   function refreshListAnchor() {
@@ -1012,6 +1019,310 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* Réponses rapides : un clic envoie un message préparé                  */
+  /* ------------------------------------------------------------------ */
+
+  let quickChip = null;
+  let quickPanel = null;
+  let quickOpen = false;
+  let quickBusyUntil = 0;
+
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function isShown(el) {
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+
+  /* Zone d'écriture du tchat : celle qui est à côté de ton pseudo, sinon la zone de
+     saisie la plus basse de la page (hors nos propres champs). */
+  function findComposer() {
+    if (composerEl && composerEl.isConnected && isShown(composerEl)) return composerEl;
+    let best = null;
+    let bestBottom = -1;
+    document.querySelectorAll(EDITABLE).forEach((el) => {
+      if (el.closest(OWN_CLASSES)) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 150 || rect.height < 8) return;
+      if (rect.bottom > bestBottom) {
+        best = el;
+        bestBottom = rect.bottom;
+      }
+    });
+    composerEl = best;
+    return best;
+  }
+
+  function getComposerText(el) {
+    return (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' ? el.value : el.textContent) || '';
+  }
+
+  /* Dépose le texte comme si on l'avait tapé : le site (Vue) écoute l'événement « input ». */
+  function setComposerText(el, text) {
+    el.focus();
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+      const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, text);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    let done = false;
+    try {
+      done = document.execCommand('insertText', false, text);
+    } catch (err) {
+      done = false;
+    }
+    if (!done || !getComposerText(el)) {
+      el.textContent = text;
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+    }
+  }
+
+  function pressEnter(el) {
+    el.focus();
+    ['keydown', 'keypress', 'keyup'].forEach((type) => {
+      el.dispatchEvent(new KeyboardEvent(type, {
+        key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true
+      }));
+    });
+  }
+
+  /* Bouton « envoyer » proche de la zone d'écriture (repli si Entrée n'a pas suffi). */
+  function findSendButton(editor) {
+    let box = editor;
+    for (let i = 0; i < 4 && box.parentElement; i += 1) {
+      box = box.parentElement;
+      const buttons = box.querySelectorAll('button, [role="button"]');
+      for (const button of buttons) {
+        if (button.closest(OWN_CLASSES) || !isShown(button)) continue;
+        const label = [button.getAttribute('aria-label'), button.getAttribute('title'),
+          classText(button), button.textContent].join(' ');
+        if (/send|envoy|submit/i.test(label)) return button;
+      }
+    }
+    return null;
+  }
+
+  function quickTexts() {
+    const list = state.settings.quickMessages;
+    return (Array.isArray(list) ? list : []).map((text) => String(text || '').trim()).filter(Boolean);
+  }
+
+  /* {nick} = pseudo de la conversation. Le texte choisi n'est jamais retouché (espaces
+     avant « ? » ou « ! » compris) ; seul {nick} est remplacé, ou retiré proprement
+     quand le pseudo est inconnu (« Salut {nick}, ça va ? » → « Salut, ça va ? »). */
+  function resolveQuick(raw) {
+    const nick = conversation.nick;
+    let text = String(raw);
+    if (nick) {
+      text = text.replace(/\{nick\}/gi, nick);
+    } else {
+      text = text
+        .replace(/\s*\{nick\}(?=\s*[,.!?;:])/gi, '')
+        .replace(/\{nick\}\s*/gi, '')
+        .replace(/^[,;:\s]+/, '');
+    }
+    return text.replace(/ {2,}/g, ' ').trim();
+  }
+
+  async function sendQuickMessage(raw) {
+    if (!alive() || Date.now() < quickBusyUntil) return;
+    if (conversation.kind === 'channel') {
+      toast('Réponses rapides : uniquement dans une conversation privée.');
+      return;
+    }
+    const editor = findComposer();
+    if (!editor) {
+      toast("Zone d'écriture introuvable.");
+      return;
+    }
+    const text = resolveQuick(raw);
+    if (!text) return;
+    if (getComposerText(editor).trim()) {
+      toast("Ta zone d'écriture contient déjà un brouillon : envoie-le ou efface-le d'abord.", 4000);
+      return;
+    }
+
+    quickBusyUntil = Date.now() + 1500;
+    setComposerText(editor, text);
+    /* Envoi direct seulement quand on est SÛR d'être dans une conversation privée. */
+    if (state.settings.quickSend === false || conversation.kind !== 'dm') {
+      toast(conversation.kind === 'dm'
+        ? 'Message prêt : appuie sur Entrée pour l\'envoyer.'
+        : 'Conversation non identifiée : message prêt, vérifie le destinataire puis appuie sur Entrée.', 4500);
+      return;
+    }
+
+    pressEnter(editor);
+    await wait(250);
+    if (getComposerText(editor).trim()) {
+      const button = findSendButton(editor);
+      if (button) {
+        button.click();
+        await wait(250);
+      }
+    }
+    if (getComposerText(editor).trim()) {
+      toast("Envoi non confirmé : le message est dans la zone d'écriture, appuie sur Entrée.", 5000);
+    } else {
+      toast('Envoyé à ' + (conversation.nick || 'la conversation') + ' ✓');
+    }
+  }
+
+  async function saveQuickMessages(list) {
+    state.settings = await S.saveSettings({ quickMessages: list });
+    scheduleChipUpdate();
+    updateQuickChip();
+  }
+
+  function buildQuickPanel() {
+    const panel = document.createElement('div');
+    panel.className = 'entag-quick-panel';
+    panel.hidden = true;
+    panel.innerHTML =
+      '<div class="entag-quick-panel__title"></div>' +
+      '<div class="entag-quick-list"></div>' +
+      '<form class="entag-quick-add"><input type="text" maxlength="300" placeholder="Nouveau message rapide…">' +
+      '<button type="submit">Ajouter</button></form>' +
+      '<div class="entag-quick-panel__foot"><span>{nick} = pseudo de la conversation</span>' +
+      '<button type="button" data-action="options">Options…</button></div>';
+
+    panel.addEventListener('click', (event) => {
+      const item = event.target.closest('.entag-qitem');
+      const del = event.target.closest('.entag-qdel');
+      if (item) {
+        event.preventDefault();
+        quickOpen = false;
+        panel.hidden = true;
+        void sendQuickMessage(item.dataset.text);
+      } else if (del) {
+        event.preventDefault();
+        const texts = quickTexts();
+        texts.splice(Number(del.dataset.index), 1);
+        void saveQuickMessages(texts);
+      } else if (event.target.closest('[data-action="options"]')) {
+        Promise.resolve(api.runtime.sendMessage({ type: 'entag:open-options' })).catch(() => {});
+      }
+    });
+    panel.querySelector('.entag-quick-add').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const input = panel.querySelector('.entag-quick-add input');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      void saveQuickMessages(quickTexts().concat(text));
+    });
+    ['keydown', 'keyup', 'keypress'].forEach((type) => {
+      panel.addEventListener(type, (event) => {
+        if (type === 'keydown' && event.key === 'Escape') return;
+        event.stopPropagation();
+      });
+    });
+    panel.addEventListener('contextmenu', (event) => event.stopPropagation());
+    document.body.appendChild(panel);
+    return panel;
+  }
+
+  function refreshQuickPanel(panel) {
+    const title = panel.querySelector('.entag-quick-panel__title');
+    title.textContent = conversation.kind === 'dm'
+      ? 'Envoyer à ' + conversation.nick
+      : 'Conversation non identifiée : le message sera déposé sans être envoyé';
+    const list = panel.querySelector('.entag-quick-list');
+    const texts = quickTexts();
+    const signature = conversation.nick + '\u0001' + texts.join('\u0001');
+    if (list.dataset.signature === signature) return;
+    list.dataset.signature = signature;
+    list.textContent = '';
+    if (!texts.length) {
+      const empty = document.createElement('div');
+      empty.className = 'entag-quick-empty';
+      empty.textContent = 'Aucun message : ajoute-en un ci-dessous.';
+      list.appendChild(empty);
+      return;
+    }
+    texts.forEach((text, index) => {
+      const row = document.createElement('div');
+      row.className = 'entag-qrow';
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'entag-qitem';
+      item.dataset.text = text;
+      item.textContent = resolveQuick(text);
+      item.title = resolveQuick(text);
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'entag-qdel';
+      del.dataset.index = String(index);
+      del.textContent = '×';
+      del.title = 'Supprimer ce message';
+      row.append(item, del);
+      list.appendChild(row);
+    });
+  }
+
+  function ensureQuickChip() {
+    if (quickChip && quickChip.isConnected) return quickChip;
+    quickChip = document.createElement('button');
+    quickChip.type = 'button';
+    quickChip.className = 'entag-quick-chip';
+    quickChip.hidden = true;
+    quickChip.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      quickOpen = !quickOpen;
+      updateQuickChip();
+    });
+    quickChip.addEventListener('contextmenu', (event) => event.stopPropagation());
+    document.body.appendChild(quickChip);
+    return quickChip;
+  }
+
+  /* Icône « Réponses rapides » juste au-dessus de la zone d'écriture, à gauche (le bas à
+     droite est pris par les autres boutons). Absente dans un salon, présente dans une
+     conversation privée ; si la conversation n'est pas identifiée, elle ne fait que
+     déposer le message. */
+  function updateQuickChip() {
+    const editor = state.settings.quickReplies === false || conversation.kind === 'channel' ? null : findComposer();
+    const rect = editor ? editor.getBoundingClientRect() : null;
+    if (!rect || rect.width < 120) {
+      if (quickChip) quickChip.hidden = true;
+      if (quickPanel) quickPanel.hidden = true;
+      return;
+    }
+
+    const chip = ensureQuickChip();
+    chip.textContent = '⚡ Réponses rapides';
+    chip.classList.toggle('is-unsure', conversation.kind !== 'dm');
+    chip.title = conversation.kind === 'dm'
+      ? 'Envoie un message préparé à ' + conversation.nick + ' en un clic'
+      : 'Conversation non identifiée : le message est déposé dans la zone d\'écriture, sans être envoyé';
+    chip.hidden = false;
+    const width = chip.offsetWidth;
+    const height = chip.offsetHeight;
+    const left = Math.max(4, Math.min(rect.left, window.innerWidth - width - 4));
+    const top = Math.max(4, rect.top - height - 8);
+    chip.style.left = left + 'px';
+    chip.style.top = top + 'px';
+
+    if (!quickOpen) {
+      if (quickPanel) quickPanel.hidden = true;
+      return;
+    }
+    if (!quickPanel || !quickPanel.isConnected) quickPanel = buildQuickPanel();
+    refreshQuickPanel(quickPanel);
+    quickPanel.hidden = false;
+    const panelHeight = quickPanel.offsetHeight;
+    quickPanel.style.left = left + 'px';
+    quickPanel.style.top = Math.max(4, top - panelHeight - 6) + 'px';
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Conversations privées ouvertes (rubrique MESSAGES, à gauche)         */
   /* ------------------------------------------------------------------ */
 
@@ -1049,16 +1360,22 @@
      Aucune classe du site n'est supposée : on cherche un compteur (petit nombre à
      côté du pseudo), un attribut ou un nom de classe explicite (unread, highlight...),
      ou un sélecteur donné par l'utilisateur dans les options. */
+  /* L'entrée est-elle la conversation affichée ? (classe active / sélectionnée, aria-selected) */
+  function isCurrentEntry(el, entry) {
+    for (let node = el; node; node = node.parentElement) {
+      const current = node.getAttribute && node.getAttribute('aria-current');
+      if (CURRENT_CLASS_RE.test(classText(node)) || node.getAttribute('aria-selected') === 'true' ||
+          (current && current !== 'false')) return true;
+      if (node === entry) break;
+    }
+    return false;
+  }
+
   function unreadOf(el, entry) {
     if (!entry) return 0;
 
     /* Conversation ouverte en ce moment : rien n'est « non lu ». */
-    for (let node = el; node; node = node.parentElement) {
-      const current = node.getAttribute && node.getAttribute('aria-current');
-      if (CURRENT_CLASS_RE.test(classText(node)) || node.getAttribute('aria-selected') === 'true' ||
-          (current && current !== 'false')) return 0;
-      if (node === entry) break;
-    }
+    if (isCurrentEntry(el, entry)) return 0;
 
     for (const sel of state.settings.unreadSelectors || []) {
       try {
@@ -1116,6 +1433,7 @@
           });
           if (found.size && found.size <= 2) {
             found.forEach((key) => ownNicks.add(key));
+            if (!composerEl || !composerEl.isConnected) composerEl = input;
             return;
           }
         }
@@ -1130,12 +1448,13 @@
     const entries = new Set();
     const parents = new Set();
     const rows = [];
-    if (!selector) return { nicks, unread, entries, parents, rows };
+    if (!selector) return { nicks, unread, entries, parents, rows, shown: { kind: 'unknown', nick: '' } };
 
     /* Une seule recherche par bloc de premier niveau (les blocs imbriqués
        portent aussi « statebrowser » dans leur classe). */
     const found = [];
     const others = [];
+    const channelEls = [];
     document.querySelectorAll(STATE_SCOPE).forEach((box) => {
       if (box.closest(OWN_CLASSES)) return;
       if (box.parentElement && box.parentElement.closest(STATE_SCOPE)) return;
@@ -1149,6 +1468,7 @@
         if (el.closest(OWN_CLASSES) || el.querySelector(selector)) return;
         if (looksLikeChannel(el)) {
           others.push(el);
+          channelEls.push(el);
           return;
         }
         const nick = extractNick(el);
@@ -1159,16 +1479,23 @@
       });
     });
 
+    /* Conversation affichée : une seule entrée doit être « active » (sinon on ne sait pas). */
+    const currents = [];
     found.forEach(({ el, key, nick }) => {
       nicks.add(key);
       const entry = entryFor(el, others);
+      if (isCurrentEntry(el, entry)) currents.push({ kind: 'dm', nick });
       entries.add(entry);
       if (entry.parentElement) parents.add(entry.parentElement);
       const count = unreadOf(el, entry);
       if (count > 0) unread.set(key, Math.max(count, unread.get(key) || 0));
       rows.push({ el, key, nick, entry, count });
     });
-    return { nicks, unread, entries, parents, rows };
+    channelEls.forEach((el) => {
+      if (isCurrentEntry(el, entryFor(el, others))) currents.push({ kind: 'channel', nick: '' });
+    });
+    const shown = currents.length === 1 ? currents[0] : { kind: 'unknown', nick: '' };
+    return { nicks, unread, entries, parents, rows, shown };
   }
 
   /* Recalcule conversations ouvertes et non lues ; renvoie les pseudos dont l'état a changé. */
@@ -1184,6 +1511,7 @@
     whisperUnread = next.unread;
     entrySet = next.entries;
     listParents = next.parents;
+    conversation = next.shown;
     unreadRows = next.rows.filter((r) => r.count > 0);
     applySidebarGlow(next.rows);
     updateUnreadPanel();
@@ -1236,7 +1564,8 @@
       (node.classList.contains('entag-badge') || node.classList.contains('entag-whisper') ||
        node.classList.contains('entag-alias') || node.classList.contains('entag-filter') ||
        node.classList.contains('entag-unread-panel') || node.classList.contains('entag-filters-chip') ||
-       node.classList.contains('entag-filters-panel') || node.classList.contains('entag-menu') || node.classList.contains('entag-toast'));
+       node.classList.contains('entag-filters-panel') || node.classList.contains('entag-quick-chip') ||
+       node.classList.contains('entag-quick-panel') || node.classList.contains('entag-menu') || node.classList.contains('entag-toast'));
   }
 
   /* Mutation qui n'ajoute / retire que nos propres éléments : on l'ignore. */
@@ -1604,6 +1933,10 @@
 
   function onKeyDown(event) {
     if (!alive() || event.key !== 'Escape') return;
+    if (quickOpen) {
+      quickOpen = false;
+      if (quickPanel) quickPanel.hidden = true;
+    }
     if (filtersOpen) {
       filtersOpen = false;
       if (filtersPanel) filtersPanel.hidden = true;
@@ -1615,6 +1948,10 @@
 
   function onDocumentPointerDown(event) {
     if (!alive()) return;
+    if (quickOpen && !event.target.closest('.entag-quick-panel, .entag-quick-chip')) {
+      quickOpen = false;
+      if (quickPanel) quickPanel.hidden = true;
+    }
     if (filtersOpen && !event.target.closest('.entag-filters-panel, .entag-filters-chip')) {
       filtersOpen = false;
       if (filtersPanel) filtersPanel.hidden = true;

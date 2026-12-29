@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Fixture — conversation privée avec zone d'écriture (variantes par adresse)</title>
+  <style>
+    body { margin: 0; display: flex; height: 100vh; font: 13px system-ui, sans-serif; }
+    .kiwi-statebrowser { width: 200px; background: #0f4c81; color: #e6f0fa; padding: 8px; }
+    .kiwi-statebrowser-channel { padding: 3px 0; }
+    .stage { flex: 1; display: flex; flex-direction: column; }
+    .conv-header { padding: 8px 12px; background: #dbeafe; font-weight: 600; }
+    .kiwi-messagelist { flex: 1; overflow: auto; padding: 8px 12px; }
+    .kiwi-messagelist-message { margin-bottom: 6px; }
+    .kiwi-messagelist-nick { font-weight: 600; color: #2563eb; }
+    .kiwi-controlinput { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid #cbd5e1; height: 44px; box-sizing: border-box; }
+    .kiwi-controlinput-editor { flex: 1; min-height: 22px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 8px; font: inherit; }
+    div.kiwi-controlinput-editor:empty:before { content: "Send a message..."; color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <nav class="kiwi-statebrowser">
+    <h3>Channels</h3>
+    <div class="kiwi-statebrowser-channel" id="e-bdsm"><span class="kiwi-statebrowser-channel-name">#BDSM</span></div>
+    <h3>Messages</h3>
+    <div class="kiwi-statebrowser-channel" id="e-soraka"><span class="kiwi-statebrowser-channel-name">Soraka</span></div>
+    <div class="kiwi-statebrowser-channel" id="e-anais"><span class="kiwi-statebrowser-channel-name">anais-24</span></div>
+  </nav>
+  <main class="stage">
+    <div class="conv-header" id="conv-header"></div>
+    <div class="kiwi-messagelist" id="messages">
+      <div class="kiwi-messagelist-message"><span class="kiwi-messagelist-nick">Soraka</span> <span class="body">coucou</span></div>
+    </div>
+    <div class="kiwi-controlinput" id="composer">
+      <div class="kiwi-controlinput-user" id="own"><span class="kiwi-controlinput-user-nick">MagicWand</span></div>
+      <button type="button" class="send-btn" aria-label="Send message">➤</button>
+    </div>
+  </main>
+  <script>
+    /* Variantes : ?mode=dm|channel|unknown  ?editor=editable|textarea|button  ?nonick=1 */
+    const q = new URLSearchParams(location.search);
+    const mode = q.get('mode') || 'dm';
+    const kind = q.get('editor') || 'editable';
+    const active = { dm: 'e-soraka', channel: 'e-bdsm' }[mode];
+    if (active) document.getElementById(active).classList.add('kiwi-statebrowser-channel-active');
+    document.getElementById('conv-header').textContent = mode === 'channel' ? '#BDSM' : 'Soraka';
+    if (q.get('nonick')) document.getElementById('own').remove();
+
+    const composer = document.getElementById('composer');
+    const editor = document.createElement(kind === 'textarea' ? 'textarea' : 'div');
+    editor.id = 'editor';
+    editor.className = 'kiwi-controlinput-editor';
+    if (kind !== 'textarea') editor.contentEditable = 'true';
+    composer.insertBefore(editor, composer.querySelector('.send-btn'));
+
+    const text = () => (kind === 'textarea' ? editor.value : editor.textContent);
+    const clear = () => { if (kind === 'textarea') editor.value = ''; else editor.textContent = ''; };
+    function send() {
+      const value = text().trim();
+      if (!value) return;
+      const row = document.createElement('div');
+      row.className = 'kiwi-messagelist-message';
+      row.innerHTML = '<span class="kiwi-messagelist-nick">MagicWand</span> <span class="body"></span>';
+      row.querySelector('.body').textContent = value;
+      document.getElementById('messages').appendChild(row);
+      clear();
+    }
+    /* « button » : Entrée est ignorée, seul le bouton d'envoi envoie */
+    editor.addEventListener('keydown', (event) => {
+      if (kind === 'button') return;
+      if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); }
+    });
+    document.querySelector('.send-btn').addEventListener('click', send);
+  </script>
+</body>
+</html>

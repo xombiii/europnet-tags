@@ -8,9 +8,9 @@
 
   const BUILTIN_HOSTS = ['*://*.europnet.org/*', '*://europnet.org/*'];
   const CHECKBOXES = ['showInMessages', 'showInNicklist', 'showInSidebar', 'showWhisperFlag', 'hideWhispered', 'detectAliases', 'highlightUnread', 'unreadToTop', 'showNoteTooltip',
-    'blockCouples', 'blockTrans', 'blockCustom', 'blockInLocation', 'ageFilter', 'contextMenuEnabled'];
+    'blockCouples', 'blockTrans', 'blockCustom', 'blockInLocation', 'ageFilter', 'quickReplies', 'quickSend', 'contextMenuEnabled'];
 
-  const WORD_LISTS = ['coupleWords', 'transWords', 'customWords'];
+  const WORD_LISTS = ['coupleWords', 'transWords', 'customWords', 'quickMessages'];
   const AGE_FIELDS = ['ageMin', 'ageMax'];
 
   let settings = Object.assign({}, S.DEFAULT_SETTINGS);
@@ -148,6 +148,11 @@
       const value = parseInt(event.target.value, 10);
       return persist({ [key]: Number.isFinite(value) ? value : null });
     });
+  });
+
+  $('reset-quick').addEventListener('click', async () => {
+    await persist({ quickMessages: S.DEFAULT_QUICK_MESSAGES.slice() });
+    renderSettings();
   });
 
   $('reset-words').addEventListener('click', async () => {

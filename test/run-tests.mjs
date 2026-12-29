@@ -947,6 +947,140 @@ check('tous les filtres coupés : le bouton indique « aucun actif »',
   /aucun actif/.test(await page.locator('.entag-filters-chip').textContent()));
 withFilters = false;
 
+/* 17. Réponses rapides : un clic envoie un message préparé (conversation privée) --- */
+const dmUrl = (query) => pathToFileURL(join(here, 'fixture-dm.html')).href + (query || '');
+const loadDm = async (query) => {
+  await page.goto(dmUrl(query));
+  await inject();
+  await page.waitForTimeout(700);
+};
+const sentMessages = () => page.evaluate(() => Array.from(document.querySelectorAll('#messages .kiwi-messagelist-message'))
+  .filter((r) => r.querySelector('.kiwi-messagelist-nick').textContent === 'MagicWand')
+  .map((r) => r.querySelector('.body').textContent));
+const editorText = () => page.evaluate(() => {
+  const e = document.getElementById('editor');
+  return e.tagName === 'TEXTAREA' ? e.value : e.textContent;
+});
+const toastText = () => page.evaluate(() => (document.querySelector('.entag-toast') || {}).textContent || '');
+const qchip = page.locator('.entag-quick-chip');
+const qpanel = page.locator('.entag-quick-panel');
+
+await loadDm('');
+check('réponses rapides : l\'icône apparaît dans une conversation privée',
+  (await qchip.isVisible()) && /Réponses rapides/.test(await qchip.textContent()));
+const place = await page.evaluate(() => {
+  const c = document.querySelector('.entag-quick-chip').getBoundingClientRect();
+  const e = document.getElementById('editor').getBoundingClientRect();
+  return { above: c.bottom <= e.top, aligned: Math.abs(c.left - e.left) < 6 };
+});
+check('réponses rapides : l\'icône est juste au-dessus de la zone d\'écriture, alignée à gauche', place.above && place.aligned, place);
+await qchip.click();
+await page.waitForTimeout(200);
+const items = await page.locator('.entag-qitem').allTextContents();
+check('réponses rapides : le panneau liste les 3 messages, {nick} remplacé par Soraka',
+  (await qpanel.isVisible()) && items.length === 3 && items[0] === 'Salut Soraka, ça va ?' && !items.some((x) => x.includes('{nick}')), items);
+check('réponses rapides : le panneau annonce le destinataire', /Envoyer à Soraka/.test(await qpanel.locator('.entag-quick-panel__title').textContent()));
+
+await page.locator('.entag-qitem').first().click();
+await page.waitForTimeout(700);
+check('réponses rapides : un clic envoie le message (zone d\'écriture modifiable)',
+  (await sentMessages()).join('|') === 'Salut Soraka, ça va ?' && (await editorText()) === '', await sentMessages());
+check('réponses rapides : le panneau se referme et une confirmation s\'affiche',
+  !(await qpanel.isVisible()) && /Envoyé à Soraka/.test(await toastText()), await toastText());
+
+/* Garde anti double-clic. */
+await page.waitForTimeout(1700);
+await qchip.click();
+await page.waitForTimeout(150);
+await page.evaluate(() => { const b = document.querySelector('.entag-qitem'); b.click(); b.click(); });
+await page.waitForTimeout(700);
+check('réponses rapides : un double clic n\'envoie qu\'un seul message', (await sentMessages()).length === 2, await sentMessages());
+
+/* Brouillon : jamais écrasé ni envoyé avec le message. */
+await page.waitForTimeout(1700);
+await page.locator('#editor').click();
+await page.keyboard.type('mon brouillon');
+await qchip.click();
+await page.waitForTimeout(150);
+await page.locator('.entag-qitem').nth(1).click();
+await page.waitForTimeout(600);
+check('réponses rapides : un brouillon dans la zone d\'écriture est préservé, rien n\'est envoyé',
+  (await editorText()) === 'mon brouillon' && (await sentMessages()).length === 2 && /brouillon/.test(await toastText()), { t: await editorText(), n: (await sentMessages()).length });
+
+/* Variante : <textarea>. */
+await loadDm('?editor=textarea');
+await qchip.click();
+await page.waitForTimeout(150);
+await page.locator('.entag-qitem').nth(1).click();
+await page.waitForTimeout(700);
+check('réponses rapides : fonctionne aussi avec un <textarea>',
+  (await sentMessages()).join('|') === 'Coucou ! Tu cherches quoi sur le chat ?' && (await editorText()) === '', await sentMessages());
+
+/* Variante : Entrée ignorée par le site → repli sur le bouton d'envoi. */
+await loadDm('?editor=button');
+await qchip.click();
+await page.waitForTimeout(150);
+await page.locator('.entag-qitem').nth(2).click();
+await page.waitForTimeout(900);
+check('réponses rapides : si Entrée ne suffit pas, le bouton d\'envoi est utilisé',
+  (await sentMessages()).join('|') === 'Désolé, je ne pense pas que ça matche. Bonne soirée !', await sentMessages());
+
+/* Variante : pas de pseudo près de la zone d'écriture → zone de saisie la plus basse. */
+await loadDm('?nonick=1');
+check('réponses rapides : la zone d\'écriture est trouvée même sans pseudo à côté', await qchip.isVisible());
+
+/* Salon : l'icône n'apparaît pas. */
+await loadDm('?mode=channel');
+check('réponses rapides : aucune icône dans un salon (#BDSM)', !(await qchip.isVisible()));
+
+/* Conversation non identifiée : dépose le message sans l'envoyer. */
+await loadDm('?mode=unknown');
+check('réponses rapides : conversation non identifiée → icône d\'avertissement', (await qchip.isVisible()) && /is-unsure/.test(await qchip.getAttribute('class')));
+await qchip.click();
+await page.waitForTimeout(150);
+const itemsUnknown = await page.locator('.entag-qitem').allTextContents();
+await page.locator('.entag-qitem').first().click();
+await page.waitForTimeout(600);
+check('réponses rapides : non identifiée → le message est déposé SANS être envoyé',
+  (await editorText()) === 'Salut, ça va ?' && (await sentMessages()).length === 0 && /non identifiée/.test(await toastText()),
+  { t: await editorText(), n: (await sentMessages()).length, toast: await toastText() });
+check('réponses rapides : {nick} inconnu → retiré proprement (« Salut, ça va ? »)', itemsUnknown[0] === 'Salut, ça va ?', itemsUnknown);
+
+/* Réglages. */
+await loadDm('');
+await page.evaluate(() => browser.storage.local.set({ settings: Object.assign({}, ENTag.DEFAULT_SETTINGS, { quickSend: false }) }));
+await page.waitForTimeout(400);
+await qchip.click();
+await page.waitForTimeout(150);
+await page.locator('.entag-qitem').first().click();
+await page.waitForTimeout(600);
+check('réglage « envoyer directement » coupé : le message est seulement déposé',
+  (await editorText()) === 'Salut Soraka, ça va ?' && (await sentMessages()).length === 0, await editorText());
+await page.evaluate(() => browser.storage.local.set({ settings: Object.assign({}, ENTag.DEFAULT_SETTINGS, { quickReplies: false }) }));
+await page.waitForTimeout(600);
+check('réglage « icône » coupé : plus d\'icône', !(await qchip.isVisible()));
+await page.evaluate(() => browser.storage.local.set({ settings: Object.assign({}, ENTag.DEFAULT_SETTINGS) }));
+await page.waitForTimeout(500);
+
+/* Ajout / suppression de messages depuis le panneau. */
+await page.evaluate(() => { document.getElementById('editor').textContent = ''; });
+await qchip.click();
+await page.waitForTimeout(150);
+await qpanel.locator('.entag-quick-add input').fill('Message test 42');
+await qpanel.locator('.entag-quick-add input').press('Enter');
+await page.waitForTimeout(500);
+check('panneau : un message ajouté apparaît et est enregistré',
+  (await page.locator('.entag-qitem').allTextContents()).includes('Message test 42') &&
+  (await page.evaluate(() => globalThis.__entagStore.settings.quickMessages.includes('Message test 42'))));
+await page.locator('.entag-qdel').first().click();
+await page.waitForTimeout(500);
+check('panneau : la croix supprime un message (enregistré)',
+  !(await page.locator('.entag-qitem').allTextContents()).includes('Salut Soraka, ça va ?') &&
+  (await page.evaluate(() => !globalThis.__entagStore.settings.quickMessages.includes('Salut {nick}, ça va ?'))));
+await page.keyboard.press('Escape');
+await page.waitForTimeout(200);
+check('panneau : Échap le ferme', !(await qpanel.isVisible()));
+
 await browser.close();
 
 const failed = results.filter((r) => !r.ok);

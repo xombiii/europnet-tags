@@ -52,6 +52,19 @@ localement dans le navigateur.
   suite de mots ; accents et majuscules ignorés). Un pseudo tagué « Fiable », ton propre pseudo et
   quelqu'un qui vient de t'écrire ne sont jamais masqués ; ni la barre de gauche, ni les messages
   du salon, ni l'en-tête de la liste (« Nick / Age / Location ») ne sont touchés.
+- **Réponses rapides (messages privés)** : une icône **« ⚡ Réponses rapides »** apparaît juste
+  au-dessus de la zone d'écriture, à gauche, quand tu es dans une conversation privée. Un clic
+  ouvre la liste de tes messages préparés ; cliquer sur l'un d'eux l'envoie (zone d'écriture
+  remplie puis touche Entrée simulée, avec repli sur le bouton d'envoi du site).
+  - Le panneau permet d'**ajouter** un message (champ + « Ajouter ») ou d'en **supprimer** (×).
+    La liste se modifie aussi dans les options (un message par ligne). `{nick}` est remplacé par
+    le pseudo de la conversation (« Salut {nick}, ça va ? » → « Salut Soraka, ça va ? »).
+  - **Un seul message par clic**, jamais d'envoi en série ni automatique. Si la zone d'écriture
+    contient déjà un brouillon, rien n'est envoyé (message d'avertissement).
+  - Dans un **salon** (`#BDSM`…), l'icône n'apparaît pas. Si l'extension ne sait pas dans quelle
+    conversation tu es, l'icône passe en orange et le message est seulement **déposé** dans la
+    zone d'écriture : tu vérifies le destinataire et tu appuies sur Entrée.
+  - Réglages : afficher l'icône, « envoyer directement » (sinon le message est seulement déposé).
 - **Détecteur d'alias** : quand un pseudo ressemble à l'un de tes pseudos tagués, un
   **anneau creux de la couleur de ce tag** apparaît à côté (infobulle : « Alias probable
   de X — 98 % », avec les raisons). Clic droit sur le pseudo → **Appliquer son tag** (le
@@ -172,4 +185,5 @@ les messages non lus dans la barre de gauche (compteur, classe, sélecteur perso
 conversation ouverte, glow, panneau « Non lus » épinglé même liste défilée, clic qui ouvre la
 conversation, réglages, conversation unique), l'instance unique et le nettoyage des restes, les filtres de profils (mots-clés, faux amis comme
 « Complexeee » ou « Travelgirl », âges min / max, localisation, exemptions, bouton et panneau)
-et le mode pipette.
+les réponses rapides (icône en conversation privée, absente dans un salon, envoi par Entrée ou par le bouton du site,
+brouillon protégé, {nick}, ajout / suppression, réglages, doublon de clic) et le mode pipette.

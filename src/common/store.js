@@ -50,6 +50,13 @@
   const DEFAULT_COUPLE_WORDS = ['couple', 'cpl', 'lui et elle'];
   const DEFAULT_TRANS_WORDS = ['^trans', 'travesti', '=trav', '=travs', 'tgirl', 't girl', 'shemale', 'ladyboy'];
 
+  /* Messages rapides par défaut ({nick} = pseudo de la conversation). */
+  const DEFAULT_QUICK_MESSAGES = [
+    'Salut {nick}, ça va ?',
+    'Coucou ! Tu cherches quoi sur le chat ?',
+    'Désolé, je ne pense pas que ça matche. Bonne soirée !'
+  ];
+
   const DEFAULT_SETTINGS = {
     showInMessages: true,
     showInNicklist: true,
@@ -70,6 +77,9 @@
     ageFilter: true,
     ageMin: null,
     ageMax: 40,
+    quickReplies: true,
+    quickSend: true,
+    quickMessages: DEFAULT_QUICK_MESSAGES.slice(),
     badgeSize: 10,
     showNoteTooltip: true,
     contextMenuEnabled: true,
@@ -257,6 +267,7 @@
     DEFAULT_SETTINGS,
     DEFAULT_COUPLE_WORDS,
     DEFAULT_TRANS_WORDS,
+    DEFAULT_QUICK_MESSAGES,
     normalize,
     loadAll,
     loadTags,
