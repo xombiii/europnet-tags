@@ -321,6 +321,18 @@
 
   $('options').addEventListener('click', () => api.runtime.openOptionsPage());
 
+  $('triage').addEventListener('click', async () => {
+    try {
+      const [tab] = await api.tabs.query({ active: true, currentWindow: true });
+      if (!tab) throw new Error('onglet introuvable');
+      const answer = await api.tabs.sendMessage(tab.id, { type: 'entag:triage' });
+      if (answer && answer.started) window.close();
+      else status('Aucune conversation sans tag à trier.');
+    } catch (err) {
+      status("Ouvre d'abord l'onglet du tchat EuropNet.");
+    }
+  });
+
   $('pick').addEventListener('click', async () => {
     try {
       const [tab] = await api.tabs.query({ active: true, currentWindow: true });

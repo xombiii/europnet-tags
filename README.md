@@ -52,6 +52,13 @@ localement dans le navigateur.
   suite de mots ; accents et majuscules ignorés). Un pseudo tagué « Fiable », ton propre pseudo et
   quelqu'un qui vient de t'écrire ne sont jamais masqués ; ni la barre de gauche, ni les messages
   du salon, ni l'en-tête de la liste (« Nick / Age / Location ») ne sont touchés.
+- **Tri rapide** : bouton **« Trier (N) »** en bas de la barre de gauche (ou popup → « Trier »). Les
+  conversations sans tag défilent une par une, avec âge, ville, note et alias possible.
+  - Touches <kbd>1</kbd> Fiable, <kbd>2</kbd> Prudence, <kbd>3</kbd> À éviter, <kbd>4</kbd> Archiver,
+    <kbd>→</kbd> passer, <kbd>←</kbd> annuler, <kbd>Échap</kbd> arrêter (ou les boutons, à la souris).
+  - Les touches se mettent en pause dès que tu écris un message ; un clic sur le panneau les réactive.
+  - Les conversations non lues sont laissées de côté : les ouvrir les marquerait comme lues.
+  - Options : ouvrir ou non chaque conversation, archiver aussi les rouges, cacher le bouton.
 - **Archives (barre de gauche, rubrique MESSAGES)** : pour ne plus voir les conversations avec
   des gens dont tu ne veux plus entendre parler. Clic droit sur un pseudo de la barre de gauche
   → **« Archiver la conversation »** : sa ligne disparaît de la liste (rien n'est supprimé du site).
@@ -59,7 +66,7 @@ localement dans le navigateur.
   - voir les conversations archivées (clic sur un nom = ouvre la conversation) et les **restaurer**
     une à une ou **tout restaurer** ;
   - **les afficher grisées** dans la liste au lieu de les masquer ;
-  - **archiver d'un coup toutes les conversations tagguées « pas fiable »** (rouge) ;
+  - **archiver d'un coup toutes les conversations tagguées « À éviter »** (rouge) ;
   - choisir de **réafficher** une conversation archivée quand un nouveau message arrive (par défaut
     oui : tu ne rates rien, elle apparaît aussi dans « Non lus », puis se remasque une fois lue).
   La conversation ouverte en ce moment n'est jamais masquée, ni une conversation seule dans la
@@ -190,12 +197,14 @@ src/popup/                     Popup de gestion de la liste
 src/options/                   Page d'options
 test/fixture.html              Page de test reproduisant la structure du tchat
 test/run-tests.mjs             Tests d'intégration (Playwright)
+test/triage.mjs                Tests du tri rapide
 ```
 
 Lancer les tests (nécessite `playwright` et un Chromium installé) :
 
 ```bash
 node test/run-tests.mjs
+node test/triage.mjs
 ```
 
 Ils vérifient le nettoyage des pseudos (`Bigbi ♂`, `@Maitresse`, `%Althanea`),
@@ -209,6 +218,6 @@ les messages non lus dans la barre de gauche (compteur, classe, sélecteur perso
 conversation ouverte, glow, panneau « Non lus » épinglé même liste défilée, clic qui ouvre la
 conversation, réglages, conversation unique), l'instance unique et le nettoyage des restes, les filtres de profils (mots-clés, faux amis comme
 « Complexeee » ou « Travelgirl », âges min / max, localisation, exemptions, bouton et panneau)
-les archives (menu clic droit, bouton et panneau, nouveau message qui réaffiche, conversation ouverte, tout archiver / restaurer, « pas fiable » en un clic, liste qui ne se vide jamais, synchronisation par le stockage, réglages),
+les archives (menu clic droit, bouton et panneau, nouveau message qui réaffiche, conversation ouverte, tout archiver / restaurer, « À éviter » en un clic, liste qui ne se vide jamais, synchronisation par le stockage, réglages),
 les réponses rapides (icône en conversation privée, absente dans un salon, envoi par Entrée ou par le bouton du site,
 brouillon protégé, {nick}, ajout / suppression, réglages, doublon de clic) et le mode pipette.

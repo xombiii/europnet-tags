@@ -8,7 +8,7 @@
 
   const BUILTIN_HOSTS = ['*://*.europnet.org/*', '*://europnet.org/*'];
   const CHECKBOXES = ['showInMessages', 'showInNicklist', 'showInSidebar', 'showWhisperFlag', 'hideWhispered', 'detectAliases', 'highlightUnread', 'unreadToTop', 'showNoteTooltip',
-    'blockCouples', 'blockTrans', 'blockCustom', 'blockInLocation', 'ageFilter', 'quickReplies', 'quickSend', 'archiveEnabled', 'archiveShowUnread', 'showArchived', 'rememberContacts', 'contactsAsWhispered', 'contextMenuEnabled'];
+    'blockCouples', 'blockTrans', 'blockCustom', 'blockInLocation', 'ageFilter', 'quickReplies', 'quickSend', 'archiveEnabled', 'archiveShowUnread', 'showArchived', 'rememberContacts', 'contactsAsWhispered', 'triageEnabled', 'triageOpens', 'triageRedArchives', 'contextMenuEnabled'];
 
   const WORD_LISTS = ['coupleWords', 'transWords', 'customWords', 'quickMessages'];
   const AGE_FIELDS = ['ageMin', 'ageMax'];

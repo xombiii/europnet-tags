@@ -98,7 +98,7 @@
 [data-entag-archived="hide"] { display: none !important; }
 [data-entag-archived="show"] { opacity: .6; }
 
-.entag-archive-chip {
+.entag-archive-chip, .entag-triage-chip {
   position: fixed !important;
   z-index: 2147482000 !important;
   margin: 0 !important;
@@ -114,7 +114,9 @@
 }
 
 .entag-archive-chip:hover, .entag-archive-chip.is-open { background: #334155 !important; }
-.entag-archive-chip[hidden] { display: none !important; }
+.entag-triage-chip { background: #1d4ed8 !important; }
+.entag-triage-chip:hover { background: #1e40af !important; }
+.entag-triage-chip[hidden], .entag-archive-chip[hidden] { display: none !important; }
 
 .entag-archive-panel {
   position: fixed !important;
@@ -571,3 +573,48 @@
 }
 
 .entag-toast.is-visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* Tri rapide des conversations sans tag. */
+.entag-triage-panel {
+  position: fixed !important;
+  z-index: 2147482800 !important;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box !important;
+  width: 400px;
+  max-width: calc(100vw - 16px);
+  padding: 12px !important;
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 12px !important;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, .35) !important;
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important;
+}
+
+.entag-triage-panel[hidden] { display: none !important; }
+.entag-triage-head { display: flex; align-items: center; justify-content: space-between; color: #64748b; font-size: 12px; }
+.entag-triage-close { border: 0; background: transparent; color: #64748b; font: 700 18px/1 system-ui, sans-serif; cursor: pointer; }
+.entag-triage-nick { font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }
+.entag-triage-info { min-height: 18px; margin-bottom: 8px; color: #475569; }
+.entag-triage-buttons { display: flex; gap: 6px; margin-bottom: 6px; }
+
+.entag-tbtn {
+  flex: 1;
+  padding: 7px 4px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #0f172a;
+  font: 600 12px system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.entag-tbtn:hover { filter: brightness(.95); }
+.entag-tbtn:disabled { opacity: .45; cursor: default; }
+.entag-tbtn--green { background: #dcfce7; border-color: #22c55e; }
+.entag-tbtn--yellow { background: #fef9c3; border-color: #eab308; }
+.entag-tbtn--red { background: #fee2e2; border-color: #ef4444; }
+.entag-triage-hint { margin-top: 6px; color: #64748b; font-size: 11px; }
+.entag-triage-hint.is-paused { color: #b45309; font-weight: 600; cursor: pointer; }

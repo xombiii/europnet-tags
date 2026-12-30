@@ -24,7 +24,8 @@
  *    d'écriture) ;
  * 11. archivage des conversations de la barre de gauche : on masque celles dont on ne veut
  *    plus (menu clic droit ou bouton « Archives »), sauf si un nouveau message arrive ;
- * 12. une seule instance active par page, et nettoyage des restes d'une version
+ * 12. tri rapide : les conversations sans tag défilent, une touche pour taguer / archiver ;
+ * 13. une seule instance active par page, et nettoyage des restes d'une version
  *    précédente (boutons fantômes) au chargement.
  */
 (function () {
@@ -41,7 +42,8 @@
   let shutDown = false;
 
   const OWN_CLASSES = '.entag-badge, .entag-alias, .entag-whisper, .entag-filter, .entag-filters-chip, .entag-filters-panel, ' +
-    '.entag-unread-panel, .entag-quick-chip, .entag-quick-panel, .entag-archive-chip, .entag-archive-panel, .entag-menu, .entag-toast';
+    '.entag-unread-panel, .entag-quick-chip, .entag-quick-panel, .entag-archive-chip, .entag-archive-panel, ' +
+    '.entag-triage-chip, .entag-triage-panel, .entag-menu, .entag-toast';
   /* Liste des membres (à droite). */
   const NICKLIST_SCOPE = '[class*="nicklist" i], [class*="memberlist" i], [class*="userlist" i], ' +
     '[class*="member-list" i], [class*="user-list" i]';
@@ -754,7 +756,7 @@
     });
   }
 
-  /* Conversations tagguées « Pas fiable » (rouge) pas encore archivées. */
+  /* Conversations tagguées « À éviter » (rouge) pas encore archivées. */
   function redCandidates() {
     const seenKeys = new Set();
     return leftRows.filter((r) => {
@@ -837,7 +839,7 @@
     panel.querySelector('[data-action="reveal"]').checked = state.settings.showArchived === true;
     panel.querySelector('[data-action="unread"]').checked = state.settings.archiveShowUnread !== false;
     const red = panel.querySelector('button[data-action="red"]');
-    red.textContent = 'Archiver les « pas fiable » (' + reds + ')';
+    red.textContent = 'Archiver les « À éviter » (' + reds + ')';
     red.disabled = reds === 0;
     panel.querySelector('button[data-action="restore-all"]').disabled = rows.length === 0;
     const list = panel.querySelector('.entag-archive-list');
@@ -954,6 +956,267 @@
     const height = archivePanel.offsetHeight;
     archivePanel.style.left = Math.max(4, Math.min(rect.left + 6, window.innerWidth - archivePanel.offsetWidth - 6)) + 'px';
     archivePanel.style.top = Math.max(4, top - height - 6) + 'px';
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Tri rapide : les conversations sans tag défilent une par une          */
+  /* ------------------------------------------------------------------ */
+
+  const TRIAGE_KEYS = { 1: 'green', 2: 'yellow', 3: 'red', 4: 'archive', ArrowRight: 'skip', ArrowLeft: 'undo' };
+  let triageChip = null;
+  let triagePanel = null;
+  let triage = null;                /* { queue, index, history, typing, done } pendant un tri */
+  let triageWrites = Promise.resolve();
+  const triageSkipped = new Set();  /* pseudos passés : proposés en dernier au tri suivant */
+
+  /* À trier : conversations de gauche sans tag, ni archivées, ni non lues (les ouvrir
+     les marquerait comme lues). */
+  function triageCandidates() {
+    const seenKeys = new Set();
+    const list = leftRows.filter((r) => {
+      if (seenKeys.has(r.key) || ownNicks.has(r.key) || r.count > 0 || isArchived(r.key)) return false;
+      if (state.tags[r.key] && state.tags[r.key].tag) return false;
+      seenKeys.add(r.key);
+      return true;
+    });
+    return list.filter((r) => !triageSkipped.has(r.key)).concat(list.filter((r) => triageSkipped.has(r.key)));
+  }
+
+  /* Les écritures passent l'une après l'autre : deux touches rapides ne s'écrasent pas. */
+  function triageWrite(job) {
+    triageWrites = triageWrites.then(job).catch(() => toast("Tri rapide : l'enregistrement a échoué.", 4000));
+    return triageWrites;
+  }
+
+  function startTriage() {
+    if (triage) return true;
+    const queue = triageCandidates().map((r) => ({ key: r.key, nick: r.nick }));
+    if (!queue.length) {
+      toast('Tri rapide : aucune conversation sans tag à trier.', 3500);
+      return false;
+    }
+    archiveOpen = false;
+    quickOpen = false;
+    filtersOpen = false;
+    closeMenu();
+    triage = { queue, index: 0, history: [], typing: false, done: 0 };
+    updateOverlays();
+    showTriageStep();
+    return true;
+  }
+
+  function stopTriage() {
+    if (!triage) return;
+    const done = triage.done;
+    triage = null;
+    if (triagePanel) triagePanel.hidden = true;
+    scheduleChipUpdate();
+    toast('Tri terminé : ' + done + ' conversation' + (done > 1 ? 's' : '') + ' triée' + (done > 1 ? 's' : '') + '.', 3500);
+  }
+
+  function showTriageStep() {
+    if (!triage) return;
+    /* Taguée ou archivée entre-temps (menu, autre onglet) : on passe. */
+    while (triage.index < triage.queue.length) {
+      const key = triage.queue[triage.index].key;
+      const tagged = state.tags[key] && state.tags[key].tag;
+      if ((!tagged && !isArchived(key)) || triage.queue[triage.index].redo) break;
+      triage.index += 1;
+    }
+    const current = triage.queue[triage.index];
+    if (!current) {
+      stopTriage();
+      return;
+    }
+    triage.typing = false;
+    renderTriage();
+    if (state.settings.triageOpens === false) return;
+    const row = leftRows.find((r) => r.key === current.key && r.el.isConnected);
+    if (row && !row.current) {
+      row.el.click();
+      if (row.el.scrollIntoView) row.el.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function triageAct(action) {
+    if (!triage) return;
+    const item = triage.queue[triage.index];
+    if (action === 'undo') {
+      const last = triage.history.pop();
+      if (!last) return;
+      triage.index = last.index;
+      triage.queue[last.index].redo = true;
+      if (last.action !== 'skip') {
+        triage.done -= 1;
+        void triageWrite(async () => {
+          if (last.tagged) await S.restoreTag(last.nick, last.previous);
+          if (last.archived) state.archived = await S.setArchived(last.nick, false);
+        });
+      } else {
+        triageSkipped.delete(last.key);
+      }
+      showTriageStep();
+      return;
+    }
+    if (!item) return;
+    const step = { index: triage.index, key: item.key, nick: item.nick, action, previous: state.tags[item.key] || null, tagged: false, archived: false };
+    item.redo = false;
+    if (action === 'skip') {
+      triageSkipped.add(item.key);
+    } else {
+      triage.done += 1;
+      step.tagged = action !== 'archive';
+      step.archived = action === 'archive' || (action === 'red' && state.settings.triageRedArchives === true);
+      void triageWrite(async () => {
+        if (step.tagged) await S.setTag(item.nick, action);
+        if (step.archived) state.archived = await S.setArchived(item.nick, true);
+      });
+    }
+    triage.history.push(step);
+    triage.index += 1;
+    showTriageStep();
+  }
+
+  function buildTriagePanel() {
+    const panel = document.createElement('div');
+    panel.className = 'entag-triage-panel';
+    panel.hidden = true;
+    const button = (action, key, label) =>
+      '<button type="button" class="entag-tbtn entag-tbtn--' + action + '" data-triage="' + action + '"><b>' + key + '</b> ' + label + '</button>';
+    panel.innerHTML =
+      '<div class="entag-triage-head"><span class="entag-triage-count"></span>' +
+        '<button type="button" class="entag-triage-close" data-triage="close" title="Arrêter le tri (Échap)">×</button></div>' +
+      '<div class="entag-triage-nick"></div>' +
+      '<div class="entag-triage-info"></div>' +
+      '<div class="entag-triage-buttons">' +
+        S.TAG_ORDER.map((id, i) => button(id, String(i + 1), S.TAGS[id].label)).join('') +
+        button('archive', '4', 'Archiver') +
+      '</div>' +
+      '<div class="entag-triage-buttons">' + button('undo', '←', 'Annuler') + button('skip', '→', 'Passer') + '</div>' +
+      '<label class="entag-archive-check"><input type="checkbox" data-setting="triageOpens"> Ouvrir chaque conversation</label>' +
+      '<label class="entag-archive-check"><input type="checkbox" data-setting="triageRedArchives"> « ' + S.TAGS.red.label + ' » archive aussi</label>' +
+      '<div class="entag-triage-hint"></div>';
+    panel.addEventListener('click', (event) => {
+      /* Les cases à cocher sont gérées par « change » : ne pas les réafficher avant. */
+      if (!triage || event.target.closest('label')) return;
+      triage.typing = false;
+      const target = event.target.closest('[data-triage]');
+      if (target) {
+        event.preventDefault();
+        if (target.dataset.triage === 'close') stopTriage();
+        else triageAct(target.dataset.triage);
+        target.blur();
+      }
+      if (triage) renderTriage();
+    });
+    panel.addEventListener('change', async (event) => {
+      const key = event.target.dataset && event.target.dataset.setting;
+      if (!key) return;
+      state.settings[key] = event.target.checked;
+      event.target.blur();
+      state.settings = await S.saveSettings({ [key]: state.settings[key] });
+    });
+    panel.addEventListener('contextmenu', (event) => event.stopPropagation());
+    document.body.appendChild(panel);
+    return panel;
+  }
+
+  function renderTriage() {
+    const item = triage && triage.queue[triage.index];
+    if (!item) return;
+    if (!triagePanel || !triagePanel.isConnected) triagePanel = buildTriagePanel();
+    const q = (sel) => triagePanel.querySelector(sel);
+    q('.entag-triage-count').textContent = 'Tri rapide — ' + (triage.index + 1) + ' / ' + triage.queue.length;
+    q('.entag-triage-nick').textContent = item.nick;
+    const known = seenKnown.get(item.key) || {};
+    const alias = aliasFor(item.nick);
+    q('.entag-triage-info').textContent = [
+      known.age ? known.age + ' ans' : '', known.city || '',
+      alias ? 'ressemble à ' + alias.of.nick + ' (' + S.TAGS[alias.of.tag].label + ', ' + alias.score + ' %)' : '',
+      (state.tags[item.key] || {}).note || ''
+    ].filter(Boolean).join(' · ');
+    q('[data-triage="undo"]').disabled = !triage.history.length;
+    q('[data-setting="triageOpens"]').checked = state.settings.triageOpens !== false;
+    q('[data-setting="triageRedArchives"]').checked = state.settings.triageRedArchives === true;
+    const hint = q('.entag-triage-hint');
+    hint.textContent = triage.typing
+      ? 'Clavier en pause pendant que tu écris : clique ici pour reprendre le tri.'
+      : 'Touches 1 à 4, flèches ← →, Échap pour arrêter.';
+    hint.classList.toggle('is-paused', triage.typing);
+    triagePanel.hidden = false;
+  }
+
+  function pauseTriageKeys() {
+    if (!triage || triage.typing) return;
+    triage.typing = true;
+    renderTriage();
+  }
+
+  /* Raccourcis du tri. Le site place souvent le curseur dans la zone d'écriture quand une
+     conversation s'ouvre : nos touches passent donc avant lui, mais dès que tu écris
+     vraiment (clic dans la zone, ou une autre lettre), elles se mettent en pause. */
+  function onTriageKey(event) {
+    if (!triage || !alive()) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      stopTriage();
+      return;
+    }
+    if (triage.typing || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active.matches(EDITABLE) && !active.closest(OWN_CLASSES) && getComposerText(active).trim()) {
+      pauseTriageKeys();
+      return;
+    }
+    /* Clavier AZERTY : la rangée du haut donne « & é " ' » sans Maj, d'où event.code. */
+    const digit = /^(?:Digit|Numpad)([1-4])$/.exec(event.code || '');
+    const action = TRIAGE_KEYS[digit ? digit[1] : event.key];
+    if (action) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat) triageAct(action);
+      return;
+    }
+    if (event.key.length === 1 && active && active.matches(EDITABLE)) pauseTriageKeys();
+  }
+
+  /* Bouton « Trier (N) » à côté de « Archives », en bas de la liste des conversations. */
+  function updateTriageChip() {
+    const first = state.settings.triageEnabled !== false && !triage ? leftRows.find((r) => r.el.isConnected) : null;
+    const count = first ? triageCandidates().length : 0;
+    const box = count ? archiveBoxOf(first) : null;
+    const rect = box ? box.getBoundingClientRect() : null;
+    if (!rect || rect.width < 80 || rect.height < 60 || rect.bottom < 0 || rect.top > window.innerHeight) {
+      if (triageChip) triageChip.hidden = true;
+      return;
+    }
+    if (!triageChip || !triageChip.isConnected) {
+      triageChip = document.createElement('button');
+      triageChip.type = 'button';
+      triageChip.className = 'entag-triage-chip';
+      triageChip.title = 'Taguer une par une les conversations sans tag';
+      triageChip.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        startTriage();
+      });
+      triageChip.addEventListener('contextmenu', (event) => event.stopPropagation());
+      document.body.appendChild(triageChip);
+    }
+    const label = 'Trier (' + count + ')';
+    if (triageChip.textContent !== label) triageChip.textContent = label;
+    triageChip.hidden = false;
+    const beside = archiveChip && !archiveChip.hidden ? archiveChip.getBoundingClientRect() : null;
+    const height = triageChip.offsetHeight;
+    let left = Math.max(4, rect.left + 6);
+    let top = Math.max(4, Math.min(rect.bottom, window.innerHeight) - height - 6);
+    if (beside) {
+      if (beside.right + 6 + triageChip.offsetWidth <= rect.right) left = beside.right + 6;
+      else top = Math.max(4, beside.top - height - 4);
+    }
+    triageChip.style.left = left + 'px';
+    triageChip.style.top = top + 'px';
   }
 
   function buildUnreadPanel() {
@@ -1092,6 +1355,7 @@
     updateFiltersChip();
     updateQuickChip();
     updateArchiveChip();
+    updateTriageChip();
   }
 
   function refreshListAnchor() {
@@ -1879,7 +2143,8 @@
        node.classList.contains('entag-unread-panel') || node.classList.contains('entag-filters-chip') ||
        node.classList.contains('entag-filters-panel') || node.classList.contains('entag-quick-chip') ||
        node.classList.contains('entag-quick-panel') || node.classList.contains('entag-archive-chip') ||
-       node.classList.contains('entag-archive-panel') || node.classList.contains('entag-menu') || node.classList.contains('entag-toast'));
+       node.classList.contains('entag-archive-panel') || node.classList.contains('entag-triage-chip') ||
+       node.classList.contains('entag-triage-panel') || node.classList.contains('entag-menu') || node.classList.contains('entag-toast'));
   }
 
   /* Mutation qui n'ajoute / retire que nos propres éléments : on l'ignore. */
@@ -2287,6 +2552,7 @@
 
   function onDocumentPointerDown(event) {
     if (!alive()) return;
+    if (triage && event.target.closest && event.target.closest(EDITABLE) && !event.target.closest(OWN_CLASSES)) pauseTriageKeys();
     if (archiveOpen && !event.target.closest('.entag-archive-panel, .entag-archive-chip')) {
       archiveOpen = false;
       if (archivePanel) archivePanel.hidden = true;
@@ -2357,6 +2623,11 @@
       setPickMode(true);
       return Promise.resolve({ ok: true });
     }
+    if (message.type === 'entag:triage') {
+      /* Le message arrive dans chaque cadre : seul celui qui a la liste répond. */
+      if (!leftRows.length) return undefined;
+      return Promise.resolve({ ok: true, started: startTriage() });
+    }
     if (message.type === 'entag:flush-seen') {
       return flushSeen().then((count) => ({ ok: true, count }));
     }
@@ -2406,6 +2677,7 @@
     document.removeEventListener('click', onBadgeClick, true);
     document.removeEventListener('click', onPickClick, true);
     document.removeEventListener('mousedown', onDocumentPointerDown, true);
+    window.removeEventListener('keydown', onTriageKey, true);
     document.removeEventListener('keydown', onKeyDown, true);
     window.removeEventListener('scroll', onWindowScroll, true);
     window.removeEventListener('resize', onWindowResize);
@@ -2448,6 +2720,7 @@
     document.addEventListener('click', onBadgeClick, true);
     document.addEventListener('click', onPickClick, true);
     document.addEventListener('mousedown', onDocumentPointerDown, true);
+    window.addEventListener('keydown', onTriageKey, true);
     document.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('scroll', onWindowScroll, true);
     window.addEventListener('resize', onWindowResize);

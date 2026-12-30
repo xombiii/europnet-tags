@@ -28,11 +28,22 @@
   </section>
 
   <section>
+    <h2>Tri rapide des conversations</h2>
+    <p class="hint">
+      Bouton « Trier (N) » en bas de la barre de gauche (ou dans le popup) : les conversations sans tag
+      défilent une par une. Touches 1 à 3 pour taguer, 4 pour archiver, → pour passer, ← pour annuler.
+    </p>
+    <label class="check"><input type="checkbox" id="triageEnabled"> Afficher le bouton « Trier » dans le tchat</label>
+    <label class="check"><input type="checkbox" id="triageOpens"> Ouvrir chaque conversation pendant le tri</label>
+    <label class="check"><input type="checkbox" id="triageRedArchives"> Taguer en rouge archive aussi la conversation</label>
+  </section>
+
+  <section>
     <h2>Archives (barre de gauche, rubrique MESSAGES)</h2>
     <p class="hint">
       Clic droit sur un pseudo de la barre de gauche → « Archiver la conversation » : elle disparaît de
       la liste. Le bouton « 🗄 Archives » en bas de la liste permet de les retrouver, de les restaurer, ou
-      d'archiver d'un coup toutes les conversations « pas fiable ». Rien n'est supprimé du site.
+      d'archiver d'un coup toutes les conversations « À éviter ». Rien n'est supprimé du site.
     </p>
     <label class="check"><input type="checkbox" id="archiveEnabled"> Activer les archives</label>
     <label class="check"><input type="checkbox" id="archiveShowUnread"> Réafficher une conversation archivée quand un nouveau message arrive</label>

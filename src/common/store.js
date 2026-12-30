@@ -85,6 +85,9 @@
     quickMessages: DEFAULT_QUICK_MESSAGES.slice(),
     rememberContacts: true,
     contactsAsWhispered: false,
+    triageEnabled: true,
+    triageOpens: true,
+    triageRedArchives: false,
     archiveEnabled: true,
     archiveShowUnread: true,
     showArchived: false,
@@ -155,6 +158,14 @@
     delete tags[key];
     await api.storage.local.set({ tags });
     return true;
+  }
+
+  /* Remet l'entrée d'un pseudo telle qu'elle était (null = aucune) : annulation du tri rapide. */
+  async function restoreTag(nick, entry) {
+    const tags = await loadTags();
+    if (entry) tags[normalize(nick)] = entry;
+    else delete tags[normalize(nick)];
+    await api.storage.local.set({ tags });
   }
 
   async function replaceTags(tags) {
@@ -540,6 +551,7 @@
     setTag,
     removeTag,
     replaceTags,
+    restoreTag,
     importTags,
     loadSeen,
     mergeSeen,
