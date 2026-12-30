@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "EuropNet — Tags de fiabilité",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "description": "Ajoute un indicateur de fiabilité (vert / jaune / rouge) à côté des pseudos du tchat EuropNet : liste des membres, salon de discussion, messages privés et recherche.",
   "browser_specific_settings": {
     "gecko": {

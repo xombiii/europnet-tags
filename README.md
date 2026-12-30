@@ -198,6 +198,7 @@ src/options/                   Page d'options
 test/fixture.html              Page de test reproduisant la structure du tchat
 test/run-tests.mjs             Tests d'intégration (Playwright)
 test/triage.mjs                Tests du tri rapide
+test/freeze.mjs                Vérifie que l'extension ne fige jamais la page
 ```
 
 Lancer les tests (nécessite `playwright` et un Chromium installé) :
@@ -205,6 +206,7 @@ Lancer les tests (nécessite `playwright` et un Chromium installé) :
 ```bash
 node test/run-tests.mjs
 node test/triage.mjs
+node test/freeze.mjs
 ```
 
 Ils vérifient le nettoyage des pseudos (`Bigbi ♂`, `@Maitresse`, `%Althanea`),

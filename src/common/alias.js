@@ -21,24 +21,36 @@
 
   const LEET = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's' };
 
-  function fold(text) {
-    return String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  /* Résultats mémorisés : les mêmes pseudos sont comparés des milliers de fois. */
+  function memo(fn) {
+    const cache = new Map();
+    return (text) => {
+      let value = cache.get(text);
+      if (value === undefined) {
+        if (cache.size > 20000) cache.clear();
+        value = fn(text);
+        cache.set(text, value);
+      }
+      return value;
+    };
   }
+
+  const fold = memo((text) => {
+    return String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  });
 
   /* « Noyau » en lettres seules : « _Anaïs-24 » → « anais », « m4itresse_75 » →
      « maitresse ». Les chiffres et séparateurs en début / fin de pseudo sont
      écartés avant de lire les chiffres du milieu comme des lettres (leet). */
-  function core(nick) {
+  const core = memo((nick) => {
     return fold(nick)
       .replace(/^[^a-z]+/, '')
       .replace(/[^a-z]+$/, '')
       .replace(/[013457@$]/g, (c) => LEET[c])
       .replace(/[^a-z]/g, '');
-  }
+  });
 
-  function digits(nick) {
-    return (String(nick || '').match(/\d+/g) || []).join('');
-  }
+  const digits = memo((nick) => (String(nick || '').match(/\d+/g) || []).join(''));
 
   function levenshtein(a, b) {
     if (a === b) return 0;
@@ -92,9 +104,12 @@
     if (shorter >= 5 && (a.includes(b) || b.includes(a))) {
       consider(40 + Math.min(10, (shorter - 5) * 2), 'un pseudo contient l\'autre');
     }
-    const similarity = 1 - levenshtein(a, b) / Math.max(a.length, b.length);
-    if (shorter >= 5 && similarity >= 0.8) {
-      consider(33 + Math.round((similarity - 0.8) * 50), 'pseudos presque identiques');
+    /* La distance est au moins l'écart de longueur : inutile de la calculer si cet écart
+       suffit déjà à passer sous 80 % de ressemblance. */
+    const longer = Math.max(a.length, b.length);
+    if (shorter >= 5 && 1 - (longer - shorter) / longer >= 0.8) {
+      const similarity = 1 - levenshtein(a, b) / longer;
+      if (similarity >= 0.8) consider(33 + Math.round((similarity - 0.8) * 50), 'pseudos presque identiques');
     }
     const prefix = commonPrefix(a, b);
     if (prefix >= 6 && prefix >= shorter * 0.6) {

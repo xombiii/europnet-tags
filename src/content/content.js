@@ -77,6 +77,9 @@
   let ready = false;
   let observer = null;
   let scanScheduled = false;
+  const SLICE_MS = 10;
+  const decorateQueue = new Set();
+  let decorateTimer = 0;
   let pickMode = false;
   let whisperNicks = new Set();
   /* Zone d'écriture du tchat et conversation affichée (dm | channel | unknown). */
@@ -97,6 +100,8 @@
   let contactsTimer = 0;
   let seenTimer = 0;
   const aliasCache = new Map();
+  const profileLearned = new Map();
+  let taggedList = null;   /* pseudos tagués, préparés pour la recherche d'alias */
   const profileCache = new WeakMap();
   /* Éléments de pseudo par pseudo (minuscules) : sert à ne redécorer que ceux
      dont l'état change, au lieu de rebalayer toute la page. */
@@ -465,8 +470,13 @@
     if (state.settings.detectAliases === false) return;
     const key = nick.toLowerCase();
     const known = seenKnown.get(key);
-    const age = (profile && profile.age) || null;
-    const city = (profile && profile.city) || null;
+    /* Un même pseudo peut apparaître deux fois avec un âge ou une ville différents. Le
+       premier profil lu pendant la visite est gardé : sinon les deux fiches se
+       contrediraient sans fin, et chaque contradiction relancerait une analyse complète. */
+    const learned = profileLearned.get(key) || {};
+    const age = learned.age || (profile && profile.age) || null;
+    const city = learned.city || (profile && profile.city) || null;
+    if ((age && !learned.age) || (city && !learned.city)) profileLearned.set(key, { age, city });
     const changed = !known ||
       (age && known.age !== age) ||
       (city && known.city !== city) ||
@@ -501,9 +511,10 @@
     const known = seenKnown.get(key) || {};
     const candidate = { nick, age: known.age, city: known.city };
     let best = null;
-    Object.keys(state.tags).forEach((tagKey) => {
-      const tagged = state.tags[tagKey];
-      if (!tagged || !tagged.tag) return;
+    if (!taggedList || taggedList.source !== state.tags) {
+      taggedList = { source: state.tags, items: Object.entries(state.tags).filter(([, t]) => t && t.tag) };
+    }
+    taggedList.items.forEach(([tagKey, tagged]) => {
       if (state.aliasIgnore[key + '|' + tagKey]) return;
       const info = seenKnown.get(tagKey) || {};
       const result = A.score({ nick: tagged.nick, age: info.age, city: info.city }, candidate);
@@ -611,12 +622,25 @@
      elle aussi exactement un pseudo (liste de membres, de conversations). Un bloc
      unique (barre de saisie, en-tête de conversation, fiche de profil) n'en a pas :
      on ne le masque jamais. */
+  function nearSiblings(row, limit) {
+    const out = [row];
+    let before = row.previousElementSibling;
+    let after = row.nextElementSibling;
+    while ((before || after) && out.length < limit) {
+      if (before) { out.push(before); before = before.previousElementSibling; }
+      if (after) { out.push(after); after = after.nextElementSibling; }
+    }
+    return out;
+  }
+
   function isListRow(row) {
     const box = row.parentElement;
     if (!box) return false;
     const mine = new Set(Array.from(row.classList).filter((c) => !c.startsWith('entag-')));
     let similar = 0;
-    for (const sibling of box.children) {
+    /* Les voisins les plus proches suffisent : ne jamais parcourir une liste entière pour
+       chaque pseudo (coût au carré de la taille de la liste). */
+    for (const sibling of nearSiblings(row, 40)) {
       if (sibling.tagName !== row.tagName) continue;
       const theirs = Array.from(sibling.classList).filter((c) => !c.startsWith('entag-'));
       if (mine.size ? !theirs.some((c) => mine.has(c)) : theirs.length) continue;
@@ -2117,8 +2141,32 @@
     } catch (err) {
       return;
     }
-    found.forEach(decorate);
+    if (scope !== document.body && found.length <= 40) {
+      found.forEach(decorate);
+      return;
+    }
+    found.forEach((el) => decorateQueue.add(el));
     if (scope === document.body) scheduleChipUpdate();
+    runDecorateQueue();
+  }
+
+  /* Les gros balayages avancent par tranches de quelques millisecondes, en rendant la main
+     à la page entre deux : même avec des milliers de pseudos, elle n'est jamais figée. */
+  function runDecorateQueue() {
+    clearTimeout(decorateTimer);
+    decorateTimer = 0;
+    if (!alive()) {
+      decorateQueue.clear();
+      return;
+    }
+    const start = performance.now();
+    for (const el of decorateQueue) {
+      decorateQueue.delete(el);
+      decorate(el);
+      if (performance.now() - start > SLICE_MS) break;
+    }
+    if (decorateQueue.size) decorateTimer = setTimeout(runDecorateQueue, 4);
+    else scheduleChipUpdate();
   }
 
   function scheduleFullScan() {
@@ -2671,6 +2719,8 @@
     shutDown = true;
     if (observer) observer.disconnect();
     clearTimeout(whisperTimer);
+    clearTimeout(decorateTimer);
+    decorateQueue.clear();
     clearTimeout(seenTimer);
     clearTimeout(contactsTimer);
     document.removeEventListener('contextmenu', onContextMenu, true);
