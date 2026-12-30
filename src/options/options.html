@@ -141,17 +141,31 @@
   </section>
 
   <section>
-    <h2>Données</h2>
-    <p class="hint"><b id="tag-count">0</b> pseudo(s) tagué(s), stockés localement dans Firefox.<br>
-      Historique des pseudos vus (pour la recherche d'alias) : <b id="seen-count">0</b> pseudo(s), avec leur âge et leur ville quand la liste les affiche. Ces données restent dans ton navigateur.</p>
+    <h2>Données et sauvegarde</h2>
+    <p class="hint">
+      <b id="tag-count">0</b> pseudo(s) tagué(s), <b id="contact-count">0</b> conversation(s) mémorisée(s),
+      <b id="archive-count">0</b> archive(s). Historique des pseudos vus (pour la recherche d'alias) :
+      <b id="seen-count">0</b> pseudo(s), avec leur âge et leur ville quand la liste les affiche.
+      Tout est stocké <b>seulement dans Firefox</b> : une désinstallation, un nouveau profil ou un
+      nettoyage complet peut tout effacer. <b>Fais une sauvegarde de temps en temps.</b>
+    </p>
+    <p class="hint" id="backup-info"></p>
+    <label class="check"><input type="checkbox" id="rememberContacts"> Mémoriser les gens avec qui j'ai une conversation (pour la sauvegarde)</label>
+    <label class="check"><input type="checkbox" id="contactsAsWhispered"> Traiter toutes ces personnes comme « déjà whispées » dans la liste de droite (bulle et bouton « Masquer les whisp »), même si leur conversation n'est plus dans MESSAGES. Utile après une restauration.</label>
     <div class="inline">
-      <button type="button" id="export">Exporter en JSON</button>
-      <button type="button" id="import">Importer (fusion)</button>
-      <button type="button" id="import-replace">Importer (remplacer)</button>
+      <button type="button" id="export">Sauvegarder tout (JSON)</button>
+      <button type="button" id="import">Restaurer (fusionner)</button>
+      <button type="button" id="import-replace">Restaurer (remplacer tout)</button>
       <button type="button" id="clear-seen">Effacer l'historique des pseudos vus</button>
-      <button type="button" class="danger" id="wipe">Tout effacer</button>
+      <button type="button" class="danger" id="wipe">Supprimer tous les tags</button>
       <input type="file" id="import-file" accept="application/json,.json" hidden>
     </div>
+    <p class="hint">
+      La sauvegarde contient : tags et notes, archives, conversations mémorisées, alias écartés, historique
+      des pseudos vus et tous les réglages (mots-clés des filtres, messages rapides…). « Fusionner » complète
+      ce qui existe (les réglages ne sont restaurés que sur un profil neuf) ; « remplacer » remet tout à
+      l'identique du fichier. Les anciens fichiers (tags seulement) restent lisibles.
+    </p>
   </section>
 
   <p class="status" id="status" role="status"></p>

@@ -332,21 +332,38 @@
     }
   });
 
+  function backupAgo(ms) {
+    const days = Math.floor((Date.now() - ms) / 86400000);
+    if (days <= 0) return "aujourd'hui";
+    return 'il y a ' + days + ' jour' + (days > 1 ? 's' : '');
+  }
+
+  /* Rappel : combien de données sont en jeu, et quand a eu lieu la dernière sauvegarde. */
+  async function renderBackupInfo() {
+    const info = await S.loadBackupInfo();
+    const el = $('backup-info');
+    const parts = [info.tags + ' tag' + (info.tags > 1 ? 's' : ''), info.contacts + ' conversation' + (info.contacts > 1 ? 's' : '')];
+    if (info.archived) parts.push(info.archived + ' archive' + (info.archived > 1 ? 's' : ''));
+    const stale = info.lastBackupAt ? Date.now() - info.lastBackupAt > 7 * 86400000 : true;
+    const has = info.tags + info.contacts + info.archived > 0;
+    el.textContent = parts.join(' · ') + ' — ' + (info.lastBackupAt ? 'dernière sauvegarde ' + backupAgo(info.lastBackupAt) : 'jamais sauvegardé');
+    el.classList.toggle('is-warn', has && stale);
+    el.title = has && stale ? 'Pense à cliquer sur « Sauvegarder » : tout est stocké seulement dans Firefox.' : '';
+  }
+
   $('export').addEventListener('click', async () => {
-    const payload = {
-      format: 'europnet-tags',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      tags: await S.loadTags()
-    };
+    const payload = await S.buildBackup();
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'europnet-tags-' + new Date().toISOString().slice(0, 10) + '.json';
+    link.download = 'europnet-tags-sauvegarde-' + new Date().toISOString().slice(0, 10) + '.json';
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-    status('Export généré');
+    await S.markBackupDone();
+    status('Sauvegarde générée : ' + Object.keys(payload.tags).length + ' tags, ' +
+      Object.keys(payload.contacts).length + ' conversations, ' + Object.keys(payload.archived).length + ' archives');
+    renderBackupInfo();
   });
 
   $('import').addEventListener('click', () => $('import-file').click());
@@ -355,15 +372,25 @@
     const file = event.target.files && event.target.files[0];
     if (!file) return;
     try {
-      const data = JSON.parse(await file.text());
-      const count = await S.importTags(data.tags || data, 'merge');
-      status(count + ' pseudo(s) importé(s)');
+      const summary = await S.importBackup(JSON.parse(await file.text()), 'merge');
+      status(describeImport(summary));
       await reload();
+      renderBackupInfo();
     } catch (err) {
-      status('Fichier illisible');
+      status('Fichier illisible ou non reconnu');
     }
     event.target.value = '';
   });
+
+  function describeImport(summary) {
+    const parts = [summary.tags + ' tags'];
+    if (summary.contacts) parts.push(summary.contacts + ' conversations');
+    if (summary.archived) parts.push(summary.archived + ' archives');
+    if (summary.seen) parts.push(summary.seen + ' pseudos vus');
+    if (summary.settings === 'restored') parts.push('réglages restaurés');
+    if (summary.settings === 'kept') parts.push('réglages actuels conservés');
+    return 'Importé : ' + parts.join(', ');
+  }
 
   api.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
@@ -371,7 +398,9 @@
     if (changes.seen) seen = changes.seen.newValue || {};
     if (changes.aliasIgnore) ignored = changes.aliasIgnore.newValue || {};
     if (changes.tags || ((changes.seen || changes.aliasIgnore) && openPanels.size)) render();
+    if (changes.tags || changes.contacts || changes.archived || changes.lastBackupAt) renderBackupInfo();
   });
 
   reload();
+  renderBackupInfo();
 })();

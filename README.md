@@ -64,7 +64,7 @@ localement dans le navigateur.
     oui : tu ne rates rien, elle apparaît aussi dans « Non lus », puis se remasque une fois lue).
   La conversation ouverte en ce moment n'est jamais masquée, ni une conversation seule dans la
   liste, ni le salon, les titres ou la barre d'écriture. Les archives restent dans le navigateur
-  (`storage.local`, clé `archived`) et ne sont pas dans l'export JSON des tags. Réglages dans les
+  (`storage.local`, clé `archived`) et sont incluses dans la sauvegarde JSON. Réglages dans les
   options (section « Archives »).
 - **Réponses rapides (messages privés)** : une icône **« ⚡ Réponses rapides »** apparaît juste
   au-dessus de la zone d'écriture, à gauche, quand tu es dans une conversation privée. Un clic
@@ -92,7 +92,15 @@ localement dans le navigateur.
 - **Infobulle** au survol de la pastille : pseudo, niveau de fiabilité et note.
 - **Clic gauche sur une pastille** → rouvre le menu pour modifier le tag.
 - **Popup de l'extension** : liste complète des pseudos tagués, recherche, filtres
-  par couleur, édition des notes, ajout manuel, suppression, export / import JSON.
+  par couleur, édition des notes, ajout manuel, suppression, sauvegarde / restauration JSON.
+- **Sauvegarde complète (JSON)** : popup → « Sauvegarder », ou options → « Sauvegarder tout ».
+  Le fichier contient tags et notes, archives, **gens avec qui tu as une conversation** (pseudo,
+  première et dernière date, jamais le texte des messages), alias écartés, historique des pseudos
+  vus et réglages. Le popup rappelle la date de la dernière sauvegarde (orange après 7 jours).
+  « Restaurer » fusionne avec l'existant (les réglages ne sont repris que sur un profil neuf) ;
+  « Remplacer tout » (options) remet l'état du fichier. Les anciens exports restent lisibles.
+  Restaurer ne recrée pas les conversations sur le site ; l'option « Traiter toutes ces personnes
+  comme déjà whispées » permet de continuer à les signaler / masquer dans la liste de droite.
 - **Page d'options** : zones d'affichage, taille de la pastille, sélecteurs CSS,
   domaines supplémentaires, gestion des données.
 
@@ -132,7 +140,8 @@ zip -r -FS ../europnet-tags.zip . -x '*.git*' 'test/*'
 | Trouver les alias d'un pseudo tagué | Popup → bouton « Alias » sur sa ligne (ou anneau dans le tchat) |
 | Cacher ceux avec qui j'ai déjà une conversation | Bouton « Masquer les whisp » en bas de la liste des membres |
 | Voir / gérer tous les tags | Icône de l'extension dans la barre d'outils |
-| Sauvegarder la liste | Popup → « Exporter » (fichier JSON) |
+| Tout sauvegarder | Popup → « Sauvegarder » (fichier JSON) |
+| Tout récupérer | Popup → « Restaurer », puis choisir le fichier |
 
 ## Performances
 
@@ -148,7 +157,8 @@ Tout reste dans le navigateur (`storage.local`) ; rien n'est envoyé ailleurs. P
 recherche d'alias, l'extension garde un **historique des pseudos vus** (pseudo, âge et
 ville quand la liste les affiche, première / dernière vue), limité à 5 000 pseudos. Il se
 désactive (case « Repérer les alias… ») et s'efface (« Effacer l'historique des pseudos
-vus ») dans les options. Cet historique n'est pas inclus dans l'export JSON.
+vus ») dans les options. Les gens avec qui une conversation est ouverte sont aussi mémorisés (pseudo et dates ; réglable).
+La sauvegarde JSON contient toutes ces données en clair : garde le fichier pour toi.
 
 ## Si aucune pastille n'apparaît
 

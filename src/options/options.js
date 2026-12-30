@@ -8,7 +8,7 @@
 
   const BUILTIN_HOSTS = ['*://*.europnet.org/*', '*://europnet.org/*'];
   const CHECKBOXES = ['showInMessages', 'showInNicklist', 'showInSidebar', 'showWhisperFlag', 'hideWhispered', 'detectAliases', 'highlightUnread', 'unreadToTop', 'showNoteTooltip',
-    'blockCouples', 'blockTrans', 'blockCustom', 'blockInLocation', 'ageFilter', 'quickReplies', 'quickSend', 'archiveEnabled', 'archiveShowUnread', 'showArchived', 'contextMenuEnabled'];
+    'blockCouples', 'blockTrans', 'blockCustom', 'blockInLocation', 'ageFilter', 'quickReplies', 'quickSend', 'archiveEnabled', 'archiveShowUnread', 'showArchived', 'rememberContacts', 'contactsAsWhispered', 'contextMenuEnabled'];
 
   const WORD_LISTS = ['coupleWords', 'transWords', 'customWords', 'quickMessages'];
   const AGE_FIELDS = ['ageMin', 'ageMax'];
@@ -99,8 +99,16 @@
   }
 
   async function renderCount() {
-    const tags = await S.loadTags();
-    $('tag-count').textContent = Object.keys(tags).length;
+    const info = await S.loadBackupInfo();
+    $('tag-count').textContent = info.tags;
+    $('contact-count').textContent = info.contacts;
+    $('archive-count').textContent = info.archived;
+    const days = info.lastBackupAt ? Math.floor((Date.now() - info.lastBackupAt) / 86400000) : null;
+    const el = $('backup-info');
+    el.textContent = days === null ? 'Jamais sauvegardé.' :
+      'Dernière sauvegarde : ' + (days <= 0 ? "aujourd'hui" : 'il y a ' + days + ' jour' + (days > 1 ? 's' : '')) + '.';
+    el.style.color = (days === null || days > 7) && info.tags + info.contacts + info.archived > 0 ? '#b45309' : '';
+    el.style.fontWeight = el.style.color ? '600' : '';
   }
 
   function renderSettings() {
@@ -195,36 +203,44 @@
   });
 
   $('export').addEventListener('click', async () => {
-    const payload = {
-      format: 'europnet-tags',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      tags: await S.loadTags()
-    };
+    const payload = await S.buildBackup();
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'europnet-tags-' + new Date().toISOString().slice(0, 10) + '.json';
+    link.download = 'europnet-tags-sauvegarde-' + new Date().toISOString().slice(0, 10) + '.json';
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-    status('Export généré');
+    await S.markBackupDone();
+    status('Sauvegarde générée : ' + Object.keys(payload.tags).length + ' tags, ' +
+      Object.keys(payload.contacts).length + ' conversations, ' + Object.keys(payload.archived).length + ' archives');
+    renderCount();
   });
 
   let importMode = 'merge';
   $('import').addEventListener('click', () => { importMode = 'merge'; $('import-file').click(); });
-  $('import-replace').addEventListener('click', () => { importMode = 'replace'; $('import-file').click(); });
+  $('import-replace').addEventListener('click', () => {
+    if (!window.confirm('Remplacer tout (tags, archives, conversations, réglages…) par le contenu du fichier ?')) return;
+    importMode = 'replace';
+    $('import-file').click();
+  });
 
   $('import-file').addEventListener('change', async (event) => {
     const file = event.target.files && event.target.files[0];
     if (!file) return;
     try {
-      const data = JSON.parse(await file.text());
-      const count = await S.importTags(data.tags || data, importMode);
-      status(count + ' pseudo(s) importé(s)');
+      const summary = await S.importBackup(JSON.parse(await file.text()), importMode);
+      const parts = [summary.tags + ' tags'];
+      if (summary.contacts) parts.push(summary.contacts + ' conversations');
+      if (summary.archived) parts.push(summary.archived + ' archives');
+      if (summary.seen) parts.push(summary.seen + ' pseudos vus');
+      if (summary.settings === 'restored') parts.push('réglages restaurés');
+      if (summary.settings === 'kept') parts.push('réglages actuels conservés');
+      status('Importé : ' + parts.join(', '));
       renderCount();
+      renderSeenCount();
     } catch (err) {
-      status('Fichier illisible', true);
+      status('Fichier illisible ou non reconnu', true);
     }
     event.target.value = '';
   });
@@ -245,7 +261,7 @@
 
   api.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes.tags) renderCount();
+    if (changes.tags || changes.contacts || changes.archived || changes.lastBackupAt) renderCount();
     if (changes.seen) renderSeenCount();
     if (changes.settings) {
       settings = Object.assign({}, S.DEFAULT_SETTINGS, changes.settings.newValue || {});

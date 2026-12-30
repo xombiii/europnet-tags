@@ -67,6 +67,8 @@
   const WHISPER_REFRESH_MS = 150;  /* regroupe les changements de la barre de gauche */
   const CHIP_REFRESH_MS = 200;     /* idem pour la position du bouton de filtre */
   const SEEN_REFRESH_MS = 10 * 60 * 1000;
+  const CONTACTS_FLUSH_MS = 4000;
+  const CONTACTS_REFRESH_MS = 12 * 60 * 60 * 1000;
 
   let state = { tags: {}, settings: Object.assign({}, S.DEFAULT_SETTINGS), aliasIgnore: {}, archived: {} };
   let selector = '';
@@ -87,6 +89,10 @@
   /* Historique des pseudos vus : clé → { nick, age, city, sent } */
   const seenKnown = new Map();
   let seenQueue = {};
+  /* Gens avec qui une conversation est ouverte (barre de gauche) : mémorisés pour la sauvegarde. */
+  const contactsKnown = new Map();
+  let contactsQueue = {};
+  let contactsTimer = 0;
   let seenTimer = 0;
   const aliasCache = new Map();
   const profileCache = new WeakMap();
@@ -277,7 +283,8 @@
   function isWhisperTarget(el, nick, zone) {
     const key = nick.toLowerCase();
     if (zone === 'message' || ownNicks.has(key) || el.closest(STATE_SCOPE)) return false;
-    return whisperNicks.has(key);
+    /* Option : une conversation mémorisée (fermée, ou restaurée d'une sauvegarde) compte aussi. */
+    return whisperNicks.has(key) || (state.settings.contactsAsWhispered === true && contactsKnown.has(key));
   }
 
   function syncWhisperFlag(el, nick, flag, target, unread) {
@@ -289,7 +296,9 @@
     const node = flag || document.createElement('span');
     const text = unread
       ? 'Message privé non lu de ' + nick + (unread > 1 ? ' (' + unread + ')' : '')
-      : 'Conversation privée ouverte avec ' + nick;
+      : (whisperNicks.has(nick.toLowerCase())
+        ? 'Conversation privée ouverte avec ' + nick
+        : 'Déjà discuté avec ' + nick + ' (conversation mémorisée)');
     node.className = 'entag-whisper' + (unread ? ' entag-whisper--unread' : '');
     node.dataset.entagWhisperFor = nick;
     node.setAttribute('role', 'img');
@@ -422,6 +431,32 @@
     seenQueue = {};
     if (!Object.keys(batch).length) return Promise.resolve(0);
     return S.mergeSeen(batch).catch(() => 0);
+  }
+
+  function flushContacts() {
+    clearTimeout(contactsTimer);
+    contactsTimer = 0;
+    const batch = contactsQueue;
+    contactsQueue = {};
+    if (!Object.keys(batch).length) return Promise.resolve(0);
+    return S.mergeContacts(batch).catch(() => 0);
+  }
+
+  /* Mémorise (localement) chaque personne qui a une conversation dans la barre de gauche :
+     elle est ensuite dans la sauvegarde JSON, même si le site perd sa liste. */
+  function noteContacts(rows) {
+    if (state.settings.rememberContacts === false) return;
+    const now = Date.now();
+    let queued = false;
+    rows.forEach((r) => {
+      if (ownNicks.has(r.key)) return;
+      const last = contactsKnown.get(r.key);
+      if (last && now - last < CONTACTS_REFRESH_MS) return;
+      contactsKnown.set(r.key, now);
+      contactsQueue[r.key] = { nick: r.nick };
+      queued = true;
+    });
+    if (queued && !contactsTimer) contactsTimer = setTimeout(flushContacts, CONTACTS_FLUSH_MS);
   }
 
   function noteSeen(nick, profile) {
@@ -1789,6 +1824,7 @@
     conversation = next.shown;
     unreadRows = next.rows.filter((r) => r.count > 0);
     leftRows = next.rows;
+    noteContacts(next.rows);
     applySidebarGlow(next.rows);
     applyArchive(next.rows);
     updateUnreadPanel();
@@ -2293,6 +2329,22 @@
       state.archived = changes.archived.newValue || {};
       rescan = true;
     }
+    if (changes.contacts) {
+      /* Nos propres écritures ne changent pas la liste ; un import, si. */
+      const next = changes.contacts.newValue || {};
+      const pending = Object.keys(contactsQueue);
+      const before = contactsKnown.size;
+      let differs = false;
+      Array.from(contactsKnown.keys()).forEach((key) => {
+        if (key in next || pending.includes(key)) return;
+        contactsKnown.delete(key);
+        differs = true;
+      });
+      Object.keys(next).forEach((key) => {
+        if (!contactsKnown.has(key)) contactsKnown.set(key, (next[key] && next[key].last) || 0);
+      });
+      if (differs || contactsKnown.size !== before) rescan = true;
+    }
     if (rescan) scheduleFullScan();
   }
 
@@ -2329,6 +2381,7 @@
 
   function onPageHide() {
     void flushSeen();
+    void flushContacts();
   }
 
   api.storage.onChanged.addListener(onStorageChanged);
@@ -2348,6 +2401,7 @@
     if (observer) observer.disconnect();
     clearTimeout(whisperTimer);
     clearTimeout(seenTimer);
+    clearTimeout(contactsTimer);
     document.removeEventListener('contextmenu', onContextMenu, true);
     document.removeEventListener('click', onBadgeClick, true);
     document.removeEventListener('click', onPickClick, true);
@@ -2379,7 +2433,9 @@
   async function init() {
     state = await S.loadAll();
     const seen = await S.loadSeen();
+    const contacts = await S.loadContacts();
     if (!alive()) return;
+    Object.keys(contacts).forEach((key) => contactsKnown.set(key, (contacts[key] && contacts[key].last) || 0));
     Object.keys(seen).forEach((key) => {
       const info = seen[key] || {};
       seenKnown.set(key, { nick: info.nick || key, age: info.age || null, city: info.city || null, sent: info.last || 0 });

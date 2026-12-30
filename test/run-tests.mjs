@@ -1255,6 +1255,195 @@ await page.evaluate(() => browser.storage.local.set({ archived: { soraka: { nick
 await page.waitForTimeout(700);
 check('archives : une conversation seule n\'est pas masquée (on ne risque pas de vider la liste)', !(await aHidden('Soraka')), await aRow('Soraka'));
 
+/* 19. Sauvegarde complète (JSON) et mémorisation des conversations ------------ */
+const bk = await browser.newPage();
+await bk.addInitScript(MOCK_API);
+await bk.goto(pathToFileURL(join(here, 'fixture.html')).href);
+await bk.addScriptTag({ content: read('src/common/store.js') });
+const bkRun = (fn, arg) => bk.evaluate(fn, arg);
+const SAMPLE = {
+  tags: { 'anais-24': { nick: 'anais-24', tag: 'red', note: 'arnaque', updatedAt: 5 },
+          'soraka': { nick: 'Soraka', tag: 'green', note: '', updatedAt: 6 } },
+  archived: { 'luna_75': { nick: 'luna_75', at: 10 } },
+  contacts: { 'soraka': { nick: 'Soraka', first: 100, last: 300 }, 'kevin33': { nick: 'Kevin33', first: 120, last: 200 } },
+  aliasIgnore: { 'anais_24|anais-24': 7 },
+  seen: { 'anais_24': { nick: 'anais_24', age: 24, city: 'Paris', first: 1, last: 2, count: 3 } },
+  settings: { ageMax: 35, quickMessages: ['Coucou {nick}'], coupleWords: ['couple', 'cpl'] }
+};
+await bkRun((s) => Object.assign(globalThis.__entagStore, JSON.parse(JSON.stringify(s))), SAMPLE);
+const exported = await bkRun(async () => JSON.parse(JSON.stringify(await ENTag.buildBackup())));
+check('sauvegarde : format v2 avec toutes les parties',
+  exported.format === 'europnet-tags' && exported.version === 2 &&
+  ['tags', 'archived', 'contacts', 'aliasIgnore', 'seen', 'settings'].every((k) => exported[k] && Object.keys(exported[k]).length),
+  Object.keys(exported));
+check('sauvegarde : contient les gens avec qui j\'ai discuté et les tags',
+  exported.contacts.kevin33 && exported.tags['anais-24'].note === 'arnaque');
+
+/* Aller-retour : tout effacer puis restaurer sur un profil neuf. */
+await bkRun(() => { const d = globalThis.__entagStore; Object.keys(d).forEach((k) => delete d[k]); d.tags = {}; d.settings = {}; });
+const roundTrip = await bkRun(async (data) => {
+  const summary = await ENTag.importBackup(data, 'merge');
+  const d = JSON.parse(JSON.stringify(globalThis.__entagStore));
+  return { summary, d };
+}, exported);
+/* Comparaison indépendante de l'ordre des clés. */
+const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x)
+  ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
+check('restauration (profil neuf) : tags, archives, conversations, alias écartés, vus, réglages',
+  ['tags', 'archived', 'contacts', 'aliasIgnore', 'seen', 'settings'].every((k) => canon(roundTrip.d[k]) === canon(SAMPLE[k])),
+  ['tags', 'archived', 'contacts', 'aliasIgnore', 'seen', 'settings'].filter((k) => canon(roundTrip.d[k]) !== canon(SAMPLE[k])));
+check('restauration : le résumé annonce les réglages restaurés (profil neuf)',
+  roundTrip.summary.settings === 'restored' && roundTrip.summary.tags === 2 && roundTrip.summary.contacts === 2 && roundTrip.summary.archived === 1, roundTrip.summary);
+
+/* Fusion sur un profil qui a déjà des données : le fichier complète, ne détruit rien. */
+await bkRun(() => {
+  const d = globalThis.__entagStore;
+  d.tags = { 'zoe': { nick: 'Zoe', tag: 'yellow', note: 'locale', updatedAt: 1 }, 'soraka': { nick: 'Soraka', tag: 'red', note: 'ancienne', updatedAt: 1 } };
+  d.contacts = { 'soraka': { nick: 'Soraka', first: 50, last: 900 }, 'zoe': { nick: 'Zoe', first: 5, last: 6 } };
+  d.archived = { 'marie-jo': { nick: 'Marie-Jo', at: 3 } };
+  d.settings = { ageMax: 50 };
+});
+const merged = await bkRun(async (data) => {
+  const summary = await ENTag.importBackup(data, 'merge');
+  return { summary, d: JSON.parse(JSON.stringify(globalThis.__entagStore)) };
+}, exported);
+check('fusion : les pseudos locaux sont conservés, ceux du fichier ajoutés, le fichier gagne en cas de conflit',
+  merged.d.tags.zoe && merged.d.tags['anais-24'] && merged.d.tags.soraka.tag === 'green', merged.d.tags);
+check('fusion : archives et conversations complétées (première vue la plus ancienne, dernière la plus récente)',
+  merged.d.archived['marie-jo'] && merged.d.archived['luna_75'] && merged.d.contacts.soraka.first === 50 && merged.d.contacts.soraka.last === 900 &&
+  merged.d.contacts.zoe && merged.d.contacts.kevin33, { a: merged.d.archived, c: merged.d.contacts });
+check('fusion : les réglages déjà personnalisés sont conservés et le dit', merged.d.settings.ageMax === 50 && merged.summary.settings === 'kept', merged.summary);
+
+/* Remplacement. */
+const replaced = await bkRun(async (data) => {
+  const summary = await ENTag.importBackup(data, 'replace');
+  return { summary, d: JSON.parse(JSON.stringify(globalThis.__entagStore)) };
+}, exported);
+check('remplacement : tout redevient identique au fichier (pseudos locaux retirés, réglages restaurés)',
+  !replaced.d.tags.zoe && !replaced.d.archived['marie-jo'] && !replaced.d.contacts.zoe && replaced.d.settings.ageMax === 35 && replaced.summary.settings === 'restored', replaced.d);
+
+/* Anciens fichiers et fichiers invalides. */
+await bkRun(() => { const d = globalThis.__entagStore; d.archived = { 'x': { nick: 'X', at: 1 } }; d.contacts = { 'x': { nick: 'X', first: 1, last: 1 } }; d.settings = { ageMax: 50 }; });
+const legacy = await bkRun(async () => {
+  const summary = await ENTag.importBackup({ format: 'europnet-tags', version: 1, exportedAt: 'x', tags: { 'vieux': { nick: 'Vieux', tag: 'green', note: 'v1' } } }, 'merge');
+  return { summary, d: JSON.parse(JSON.stringify(globalThis.__entagStore)) };
+});
+check('ancien export (v1, tags seulement) : les tags sont importés, archives et conversations intactes',
+  legacy.d.tags.vieux && legacy.d.archived.x && legacy.d.contacts.x && legacy.summary.archived === 0 && legacy.summary.settings === 'absent', legacy.summary);
+const bare = await bkRun(async () => (await ENTag.importBackup({ 'nu': { nick: 'Nu', tag: 'red', note: '' } }, 'merge')).tags);
+check('table de tags brute : importée', bare === 1);
+const bad = await bkRun(async () => {
+  const out = [];
+  for (const sample of [[1, 2], 'texte', null, { foo: 1 }, 42]) {
+    try { await ENTag.importBackup(sample, 'merge'); out.push('accepté'); } catch (err) { out.push('refusé'); }
+  }
+  return out;
+});
+check('fichier invalide (liste, texte, null, objet inconnu, nombre) : refusé sans rien modifier', bad.every((x) => x === 'refusé'), bad);
+const sanitised = await bkRun(() => ENTag.parseBackup({
+  format: 'europnet-tags', version: 2, tags: {},
+  settings: { ageMax: 'abc', ageMin: null, quickMessages: 'pas une liste', coupleWords: ['ok', 5], inconnu: true, hideWhispered: true, badgeSize: 12 }
+}).settings);
+check('réglages importés : clés inconnues et types faux écartés',
+  sanitised.ageMin === null && sanitised.hideWhispered === true && sanitised.badgeSize === 12 &&
+  !('ageMax' in sanitised) && !('quickMessages' in sanitised) && !('inconnu' in sanitised) && sanitised.coupleWords.join('|') === 'ok|5', sanitised);
+
+/* Date de dernière sauvegarde. */
+const info0 = await bkRun(() => ENTag.loadBackupInfo());
+await bkRun(() => ENTag.markBackupDone());
+const info1 = await bkRun(() => ENTag.loadBackupInfo());
+check('dernière sauvegarde : « jamais » puis datée', info0.lastBackupAt === 0 && Date.now() - info1.lastBackupAt < 5000, { info0, info1 });
+const noBackupDate = await bkRun(async () => 'lastBackupAt' in (await ENTag.buildBackup()));
+check('dernière sauvegarde : n\'est pas elle-même dans la sauvegarde', !noBackupDate);
+
+/* Mémorisation des conversations de la barre de gauche. */
+await loadArch('');
+await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+await page.waitForTimeout(400);
+const contactsStored = await page.evaluate(() => Object.keys(globalThis.__entagStore.contacts || {}).sort());
+check('conversations : les 7 personnes de la barre de gauche sont mémorisées (pas toi, pas le salon)',
+  contactsStored.join(',') === 'anais-24,clara_prpvs57,kevin33,luna_75,marie-jo,prin_cesse,soraka', contactsStored);
+const contactInfo = await page.evaluate(() => globalThis.__entagStore.contacts.soraka);
+check('conversations : première et dernière vue enregistrées', contactInfo && contactInfo.nick === 'Soraka' && contactInfo.first > 0 && contactInfo.last >= contactInfo.first, contactInfo);
+
+const pc = await browser.newPage();
+await pc.addInitScript(MOCK_API);
+await pc.addInitScript(`Object.assign(globalThis.__entagStore, { settings: { rememberContacts: false } });`);
+await pc.goto(archUrl(''));
+await pc.addStyleTag({ content: read('src/content/content.css') });
+for (const f of ['src/common/store.js', 'src/common/alias.js', 'src/common/filters.js']) await pc.addScriptTag({ content: read(f) });
+await pc.evaluate(() => { Object.assign(ENTag.DEFAULT_SETTINGS, { blockCouples: false, blockTrans: false, blockCustom: false, ageFilter: false }); });
+await pc.addScriptTag({ content: read('src/content/content.js') });
+await pc.waitForTimeout(700);
+await pc.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+await pc.waitForTimeout(300);
+check('conversations : réglage coupé → rien n\'est mémorisé', (await pc.evaluate(() => Object.keys(globalThis.__entagStore.contacts || {}).length)) === 0);
+await pc.close();
+
+/* Popup : bouton Sauvegarder / Restaurer et rappel. */
+const pp = await browser.newPage();
+await pp.addInitScript(MOCK_API);
+await pp.addInitScript(`Object.assign(globalThis.__entagStore, {
+  tags: { 'anais-24': { nick: 'anais-24', tag: 'red', note: 'x', updatedAt: 1 } },
+  contacts: { 'soraka': { nick: 'Soraka', first: 1, last: 2 }, 'kevin33': { nick: 'Kevin33', first: 1, last: 2 } },
+  archived: { 'luna_75': { nick: 'luna_75', at: 1 } }
+});`);
+await pp.goto(pathToFileURL(join(root, 'src/popup/popup.html')).href);
+await pp.waitForTimeout(300);
+const infoText = await pp.locator('#backup-info').textContent();
+check('popup : le rappel annonce le contenu et « jamais sauvegardé » (en alerte)',
+  /1 tag/.test(infoText) && /2 conversations/.test(infoText) && /1 archive/.test(infoText) && /jamais sauvegardé/.test(infoText) &&
+  (await pp.locator('#backup-info').getAttribute('class')).includes('is-warn'), infoText);
+const [download] = await Promise.all([pp.waitForEvent('download'), pp.locator('#export').click()]);
+const downloaded = JSON.parse(readFileSync(await download.path(), 'utf8'));
+check('popup : « Sauvegarder » télécharge un JSON complet',
+  /^europnet-tags-sauvegarde-\d{4}-\d{2}-\d{2}\.json$/.test(download.suggestedFilename()) && downloaded.version === 2 &&
+  downloaded.tags['anais-24'] && downloaded.contacts.soraka && downloaded.archived.luna_75, download.suggestedFilename());
+await pp.waitForTimeout(300);
+const infoAfter = await pp.locator('#backup-info').textContent();
+check('popup : après sauvegarde, « aujourd\'hui » et plus d\'alerte',
+  /dernière sauvegarde aujourd'hui/.test(infoAfter) && !(await pp.locator('#backup-info').getAttribute('class')).includes('is-warn'), infoAfter);
+await pp.evaluate(() => { globalThis.__entagStore.tags = {}; globalThis.__entagStore.contacts = {}; globalThis.__entagStore.archived = {}; });
+await pp.locator('#import-file').setInputFiles({ name: 'sauvegarde.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(downloaded)) });
+await pp.waitForTimeout(400);
+const restored = await pp.evaluate(() => ({ t: Object.keys(globalThis.__entagStore.tags), c: Object.keys(globalThis.__entagStore.contacts), a: Object.keys(globalThis.__entagStore.archived) }));
+check('popup : « Restaurer » relit le fichier (tags, conversations, archives)',
+  restored.t.join() === 'anais-24' && restored.c.length === 2 && restored.a.join() === 'luna_75' && /Importé : 1 tags, 2 conversations, 1 archives/.test(await pp.locator('#status').textContent()), restored);
+await pp.locator('#import-file').setInputFiles({ name: 'nimporte-quoi.json', mimeType: 'application/json', buffer: Buffer.from('[1,2,3]') });
+await pp.waitForTimeout(300);
+check('popup : un fichier invalide est refusé avec un message', /illisible ou non reconnu/.test(await pp.locator('#status').textContent()));
+await pp.close();
+await bk.close();
+
+/* Conversations restaurées : utilisables à droite même si MESSAGES est vide (réglage). */
+await page.goto(pathToFileURL(join(here, 'fixture-chatteurs.html')).href);
+await inject();
+await page.waitForTimeout(500);
+const target = await page.evaluate(() => {
+  const el = Array.from(document.querySelectorAll('#chatters .cell-username')).find((e) => e.dataset.entagNick && !e.querySelector('.entag-whisper'));
+  return el && el.dataset.entagNick;
+});
+const contactView = () => page.evaluate((n) => {
+  const el = Array.from(document.querySelectorAll('#chatters .cell-username')).find((e) => e.dataset.entagNick === n);
+  const b = el.querySelector('.entag-whisper');
+  return { title: b ? b.title : null, hidden: Boolean(el.closest('[data-entag-hidden="whisp"]')) };
+}, target);
+const setContacts = async (settings) => {
+  await page.evaluate(([n, s]) => browser.storage.local.set({
+    contacts: { [n.toLowerCase()]: { nick: n, first: 1, last: 2 } }, settings: Object.assign({}, ENTag.DEFAULT_SETTINGS, s)
+  }), [target, settings]);
+  await page.waitForTimeout(900);
+};
+await setContacts({});
+check('conversations restaurées : par défaut, aucun effet dans la liste de droite', Boolean(target) && (await contactView()).title === null, await contactView());
+await setContacts({ contactsAsWhispered: true });
+check('conversations restaurées : réglage actif → bulle « Déjà discuté »', /Déjà discuté avec/.test((await contactView()).title || ''), await contactView());
+await setContacts({ contactsAsWhispered: true, hideWhispered: true });
+check('conversations restaurées : réglage actif → « Masquer les whisp » les masque', (await contactView()).hidden, await contactView());
+await page.evaluate(() => browser.storage.local.set({ contacts: {} }));
+await page.waitForTimeout(900);
+check('conversations restaurées : retirées du stockage → la ligne réapparaît', !(await contactView()).hidden, await contactView());
+
 await browser.close();
 
 const failed = results.filter((r) => !r.ok);

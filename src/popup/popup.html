@@ -40,11 +40,12 @@
 
   <footer class="foot">
     <button type="button" id="pick">Pipette</button>
-    <button type="button" id="export">Exporter</button>
-    <button type="button" id="import">Importer</button>
+    <button type="button" id="export" title="Sauvegarde complète : tags, archives, conversations, alias, réglages">Sauvegarder</button>
+    <button type="button" id="import" title="Restaurer ou compléter depuis un fichier de sauvegarde">Restaurer</button>
     <button type="button" id="options">Options</button>
     <input type="file" id="import-file" accept="application/json,.json" hidden>
   </footer>
+  <p class="backup" id="backup-info"></p>
   <p class="status" id="status" role="status"></p>
 
   <script src="../common/store.js"></script>

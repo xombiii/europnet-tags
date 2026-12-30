@@ -109,6 +109,8 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid #38bdf8; ou
 .foot { display: flex; gap: 6px; }
 .foot button { flex: 1; }
 
+.backup { margin: 6px 2px 0; color: #475569; font-size: 11px; }
+.backup.is-warn { color: #b45309; font-weight: 600; }
 .status { min-height: 16px; margin: 6px 2px 0; color: #2563eb; font-size: 12px; }
 
 /* Panneau « Alias » sous une ligne */
